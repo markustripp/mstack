@@ -1,0 +1,22 @@
+# Ship structured JSON container logs from stdout to PostHog Cloud EU (Frankfurt) via OTLP.
+# Swap sink to VictoriaLogs or any OTLP endpoint without touching app code.
+
+[sources.docker_logs]
+type = "docker_logs"
+
+[transforms.parse_json]
+type = "remap"
+inputs = ["docker_logs"]
+source = '''
+  parsed, err = parse_json(.message)
+  if err == null {
+    . = merge(., parsed)
+  }
+'''
+
+[sinks.posthog_eu]
+type = "http"
+inputs = ["parse_json"]
+uri = "https://eu.i.posthog.com/i/v1/logs"
+encoding.codec = "json"
+request.headers.Authorization = "Bearer ${POSTHOG_API_KEY}"

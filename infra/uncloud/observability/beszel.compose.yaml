@@ -1,0 +1,12 @@
+# Lightweight host & container metrics (~23 MiB RAM agent).
+# Set alert webhooks in Beszel UI to point at your mstack event router (Eve / Mastra).
+services:
+  beszel-agent:
+    image: henrygd/beszel-agent:latest
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      PORT: "45876"
+      KEY: "${BESZEL_SSH_PUBLIC_KEY}"

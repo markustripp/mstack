@@ -1,0 +1,24 @@
+---
+name: mstack-sync
+description: Audit mstack services for CVEs and roll out registry/ kit security patches across derived repositories using mstack.json.
+---
+
+# mstack-sync
+
+Use this skill when a CVE drops (OS, Caddy, Rust crates, Turso, Better Auth, or `registry/auth/auth.rs`).
+
+## Part A: CVE Audit in a Service Repo
+
+1. Run `cargo audit` (RustSec) and `trivy image <base-image>`.
+2. For `services/auth`, run `npm audit --omit=dev`.
+3. Bump vulnerable crates/images, run `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`.
+4. Trigger a pre-deploy `VACUUM INTO` snapshot, push image via CI (Blacksmith → GHCR), and run `uc deploy -y`.
+
+## Part B: Propagating `registry/` Fixes (shadcn-style)
+
+1. Read `mstack.json` in `markustripp/mstack` and compare module versions against `<app>/mstack.json`.
+2. For each outdated module (especially `auth` and `core`):
+   - Diff `registry/<module>/*` against `<app>/src/kit/*`.
+   - Apply the upstream fix cleanly while preserving app-specific edits.
+   - Bump the module version in `<app>/mstack.json`.
+3. Run tests and open a concise PR per derived repo explaining the patch and verification.

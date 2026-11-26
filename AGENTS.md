@@ -1,0 +1,32 @@
+# mstack — Agent Guide
+
+This repo is an agent-first kit for building, deploying, and patching single-tenant Rust MCP services. Humans read `README.md`; agents execute everything via `skills/`.
+
+## Philosophy
+
+- **Simple first.** Plain functions and structs. Add a trait or generic only when a second implementation exists.
+- **Copy, own, adapt.** Never publish `mstack` as a black-box framework crate. Copy modules from `registry/` into `<app>/src/kit/` and record their versions in `<app>/mstack.json`.
+- **Single-tenant by default.** One container + one embedded Turso `.db` file per service/project. Routes are `/mcp` and `/health` (no `tenant_id`, no `project_id`).
+- **Zero PII in services.** Verify RFC 9068 JWTs via multi-issuer JWKS; store only `sub`. Send user notifications and cross-service events as HMAC-signed pub/sub webhooks via the local `outbox` table.
+- **No `unwrap()` or `expect()` on request paths.** Always handle `SIGTERM` and `SIGINT` gracefully.
+- **Writing style.** Short, direct, no AI filler (follow `unslop` principles).
+
+## Layout
+
+- `registry/` — Source of truth for copyable Rust modules (`core`, `auth`, `db-turso`, `events`).
+- `mstack.json` — Module versions, target paths, and required Cargo dependencies.
+- `services/template/` — Compilable reference service embedding all `registry/` modules (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` must stay green).
+- `services/auth/` — Magic-Link-Only Better Auth server (Node 26 + `node:sqlite`, `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/agent-auth`).
+- `infra/` — Uncloud Compose templates, backup scripts, observability (Vector → PostHog Cloud EU OTLP, Beszel), provider helpers (`providers/hetzner/`), and Blacksmith CI / CVE radar workflows.
+- `skills/` — Executable agent playbooks:
+  - `skills/mstack-init/SKILL.md` — Scaffold a new MCP service.
+  - `skills/mstack-deploy/SKILL.md` — Provision host, init Uncloud, set DNS, deploy, smoke test.
+  - `skills/mstack-move/SKILL.md` — Move a stateful service + Turso snapshot to another host.
+  - `skills/mstack-sync/SKILL.md` — Propagate `registry/` security fixes across derived repos using `mstack.json`.
+  - `skills/mstack-audit/SKILL.md` — Source-first security audit (trust boundaries + hunter/verifier pass).
+
+## Verification before commits
+
+```bash
+cd services/template && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```

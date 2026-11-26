@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check registry/ matches services/template/src/kit/
+        run: |
+          diff -u registry/core/mcp.rs services/template/src/kit/mcp.rs
+          diff -u registry/core/skills.rs services/template/src/kit/skills.rs
+          diff -u registry/core/storage.rs services/template/src/kit/storage.rs
+          diff -u registry/auth/auth.rs services/template/src/kit/auth.rs
+          diff -u registry/db-turso/db.rs services/template/src/kit/db.rs
+          diff -u registry/events/events.rs services/template/src/kit/events.rs
+
+      - name: Check services/auth syntax
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+      - run: node --check services/auth/server.mjs
+
+      - name: Check Rust template (fmt, clippy, test)
+        working-directory: services/template
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
