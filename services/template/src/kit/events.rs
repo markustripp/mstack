@@ -19,6 +19,7 @@ use crate::kit::db::Db;
 pub const MIGRATION_SQL: &str = "
 CREATE TABLE IF NOT EXISTS outbox (
     id TEXT PRIMARY KEY,
+    source TEXT NOT NULL DEFAULT '',
     topic TEXT NOT NULL,
     actor_sub TEXT,
     payload TEXT NOT NULL,
@@ -31,28 +32,49 @@ CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox (delivered_at, created_a
 ";
 
 /// Records an event in the local outbox (call inside the same transaction as your write).
+/// `source` identifies the emitting service instance (typically `MSTACK_URL`).
 pub async fn emit(
     conn: &Connection,
+    source: &str,
     topic: &str,
     actor_sub: Option<&str>,
     data: Value,
 ) -> Result<String> {
     let id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
-    let payload = json!({
-        "event_id": id,
-        "topic": topic,
-        "actor_sub": actor_sub,
-        "occurred_at": now,
-        "data": data,
-    })
-    .to_string();
+    let payload = build_payload(&id, source, topic, actor_sub, &now, data);
     conn.execute(
-        "INSERT INTO outbox (id, topic, actor_sub, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        (id.as_str(), topic, actor_sub, payload.as_str(), now.as_str()),
+        "INSERT INTO outbox (id, source, topic, actor_sub, payload, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        (
+            id.as_str(),
+            source,
+            topic,
+            actor_sub,
+            payload.as_str(),
+            now.as_str(),
+        ),
     )
     .await?;
     Ok(id)
+}
+
+pub fn build_payload(
+    event_id: &str,
+    source: &str,
+    topic: &str,
+    actor_sub: Option<&str>,
+    occurred_at: &str,
+    data: Value,
+) -> String {
+    json!({
+        "event_id": event_id,
+        "source": source,
+        "topic": topic,
+        "actor_sub": actor_sub,
+        "occurred_at": occurred_at,
+        "data": data,
+    })
+    .to_string()
 }
 
 pub fn sign(secret: &str, timestamp: &str, body: &str) -> Result<String> {
@@ -96,6 +118,50 @@ fn decode_hex(s: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// Sends one signed mstack event webhook immediately (e.g. for synchronous cache revalidation).
+/// Returns `true` if the receiver answered 2xx.
+#[allow(dead_code)]
+pub async fn deliver_once(
+    http: &reqwest::Client,
+    webhook_url: &str,
+    secret: &str,
+    event_id: &str,
+    source: &str,
+    topic: &str,
+    payload: &str,
+) -> bool {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+        .to_string();
+    let Ok(sig) = sign(secret, &ts, payload) else {
+        return false;
+    };
+    let res = http
+        .post(webhook_url)
+        .timeout(Duration::from_secs(5))
+        .header("content-type", "application/json")
+        .header("x-mstack-event-id", event_id)
+        .header("x-mstack-source", source)
+        .header("x-mstack-topic", topic)
+        .header("x-mstack-timestamp", &ts)
+        .header("x-mstack-signature", &sig)
+        .body(payload.to_string())
+        .send()
+        .await;
+    match res {
+        Ok(resp) if resp.status().is_success() => true,
+        Ok(resp) => {
+            tracing::warn!(%webhook_url, %topic, status = %resp.status(), "webhook refused");
+            false
+        }
+        Err(error) => {
+            tracing::warn!(%webhook_url, %topic, %error, "webhook failed");
+            false
+        }
+    }
+}
+
 pub fn spawn_worker(db: Db, http: reqwest::Client, webhook_url: String, secret: String) {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_millis(500));
@@ -117,7 +183,7 @@ async fn deliver_batch(
     let conn = db.connect()?;
     let mut rows = conn
         .query(
-            "SELECT id, topic, payload, attempts FROM outbox \
+            "SELECT id, source, topic, payload, attempts FROM outbox \
              WHERE delivered_at IS NULL AND attempts < 10 ORDER BY created_at LIMIT 20",
             (),
         )
@@ -128,12 +194,13 @@ async fn deliver_batch(
             row.get::<String>(0)?,
             row.get::<String>(1)?,
             row.get::<String>(2)?,
-            row.get::<i64>(3)?,
+            row.get::<String>(3)?,
+            row.get::<i64>(4)?,
         ));
     }
     drop(rows);
 
-    for (id, topic, payload, attempts) in pending {
+    for (id, source, topic, payload, attempts) in pending {
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs())
@@ -144,6 +211,7 @@ async fn deliver_batch(
             .timeout(Duration::from_secs(5))
             .header("content-type", "application/json")
             .header("x-mstack-event-id", &id)
+            .header("x-mstack-source", &source)
             .header("x-mstack-topic", &topic)
             .header("x-mstack-timestamp", &ts)
             .header("x-mstack-signature", &sig)
@@ -159,7 +227,7 @@ async fn deliver_batch(
                     (now.as_str(), attempts + 1, id.as_str()),
                 )
                 .await?;
-                tracing::info!(event_id = %id, %topic, "delivered event webhook");
+                tracing::info!(event_id = %id, %source, %topic, "delivered event webhook");
             }
             Ok(resp) => {
                 let err = format!("HTTP {}", resp.status());
@@ -168,7 +236,7 @@ async fn deliver_batch(
                     (attempts + 1, err.as_str(), id.as_str()),
                 )
                 .await?;
-                tracing::warn!(event_id = %id, %topic, %err, "event webhook refused");
+                tracing::warn!(event_id = %id, %source, %topic, %err, "event webhook refused");
             }
             Err(error) => {
                 let err = error.to_string();
@@ -177,7 +245,7 @@ async fn deliver_batch(
                     (attempts + 1, err.as_str(), id.as_str()),
                 )
                 .await?;
-                tracing::warn!(event_id = %id, %topic, %err, "event webhook failed");
+                tracing::warn!(event_id = %id, %source, %topic, %err, "event webhook failed");
             }
         }
     }
@@ -190,9 +258,21 @@ mod tests {
 
     #[test]
     fn hmac_sign_and_verify() {
-        let sig = sign("secret", "1700000000", r#"{"ok":true}"#).unwrap();
-        assert!(verify("secret", "1700000000", r#"{"ok":true}"#, &sig));
-        assert!(!verify("wrong", "1700000000", r#"{"ok":true}"#, &sig));
-        assert!(!verify("secret", "1700000001", r#"{"ok":true}"#, &sig));
+        let payload = build_payload(
+            "evt-1",
+            "https://cms-blog.example.com",
+            "headcode.published",
+            Some("user_1"),
+            "2026-11-26T00:00:00Z",
+            json!({ "entries": 3 }),
+        );
+        let parsed: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(parsed["source"], "https://cms-blog.example.com");
+        assert_eq!(parsed["topic"], "headcode.published");
+
+        let sig = sign("secret", "1700000000", &payload).unwrap();
+        assert!(verify("secret", "1700000000", &payload, &sig));
+        assert!(!verify("wrong", "1700000000", &payload, &sig));
+        assert!(!verify("secret", "1700000001", &payload, &sig));
     }
 }

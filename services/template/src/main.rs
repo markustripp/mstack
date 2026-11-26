@@ -46,6 +46,7 @@ const MIGRATIONS: &[&str] = &[
 #[derive(Clone)]
 struct Service {
     db: Db,
+    source: String,
     data_dir: PathBuf,
     skills: Option<Arc<SkillCatalog>>,
 }
@@ -222,6 +223,7 @@ impl Service {
             .await?;
             let event_id = events::emit(
                 &conn,
+                &self.source,
                 "service.note.created",
                 Some(&caller.sub),
                 json!({ "note_id": id, "title": params.title }),
@@ -314,10 +316,12 @@ async fn main() -> Result<()> {
 
     let auth = Auth::new(SERVICE_NAME, &base_url, issuers, http);
     let svc_db = db.clone();
+    let svc_source = base_url.clone();
     let svc_dir = data_dir.clone();
     let mcp_routes = mcp::mcp_router(&base_url, auth, mode, move || {
         Ok(Service {
             db: svc_db.clone(),
+            source: svc_source.clone(),
             data_dir: svc_dir.clone(),
             skills: catalog.clone(),
         })
