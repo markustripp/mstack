@@ -26,10 +26,5 @@ auth.password = "${ZO_ROOT_USER_PASSWORD}"
 batch.max_bytes = 1048576
 batch.timeout_secs = 5
 
-# Optional SaaS alternative (PostHog Cloud EU):
-# [sinks.posthog_eu]
-# type = "http"
-# inputs = ["parse_json"]
-# uri = "https://eu.i.posthog.com/i/v1/logs"
-# encoding.codec = "json"
-# request.headers.Authorization = "Bearer ${POSTHOG_API_KEY}"
+# To ship to PostHog Cloud EU instead, replace the sink above with:
+# uri = "https://eu.i.posthog.com/i/v1/logs" and Bearer <POSTHOG_API_KEY>.
