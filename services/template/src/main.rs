@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::kit::{
     auth::{self, Auth},
-    db::Db,
+    db::{self, Db},
     events,
     mcp::{self, SessionMode},
     skills,
@@ -206,10 +206,7 @@ impl Service {
         let now = Utc::now().to_rfc3339();
         let conn = self.db.connect().map_err(mcp::internal)?;
 
-        conn.execute("BEGIN CONCURRENT", ())
-            .await
-            .map_err(mcp::internal)?;
-        let res: Result<String> = async {
+        let emitted = db::transaction(&conn, mcp::internal, async {
             conn.execute(
                 "INSERT INTO notes (id, title, body, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
                 (
@@ -220,27 +217,19 @@ impl Service {
                     now.as_str(),
                 ),
             )
-            .await?;
-            let event_id = events::emit(
+            .await
+            .map_err(mcp::internal)?;
+            events::emit(
                 &conn,
                 &self.source,
                 "service.note.created",
                 Some(&caller.sub),
                 json!({ "note_id": id, "title": params.title }),
             )
-            .await?;
-            conn.execute("COMMIT", ()).await?;
-            Ok(event_id)
-        }
-        .await;
-
-        let event_id = match res {
-            Ok(eid) => eid,
-            Err(err) => {
-                let _ = conn.execute("ROLLBACK", ()).await;
-                return Err(mcp::internal(err));
-            }
-        };
+            .await
+            .map_err(mcp::internal)
+        })
+        .await?;
 
         Ok(Json(CreatedNote {
             note: Note {
@@ -250,7 +239,7 @@ impl Service {
                 created_by: caller.sub.clone(),
                 created_at: now,
             },
-            event_id,
+            event_id: emitted.id,
         }))
     }
 
