@@ -13,8 +13,10 @@ import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { toNodeHandler } from "better-auth/node";
 import { jwt, magicLink } from "better-auth/plugins";
+import { renderConsent, renderSignIn } from "./ui.mjs";
 
 const authUrl = (process.env.AUTH_URL ?? "http://localhost:3081").replace(/\/$/, "");
+const brand = process.env.AUTH_BRAND ?? "Headcode";
 const dbPath = process.env.AUTH_DB_PATH ?? "./data/auth.db";
 const resources = (process.env.MCP_RESOURCES ?? "http://localhost:3080/mcp")
   .split(",")
@@ -121,21 +123,13 @@ const server = createServer(async (req, res) => {
 
   if (url.pathname === "/sign-in") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(`<!doctype html><html><body style="font-family:system-ui;max-width:420px;margin:60px auto">
-      <h2>Sign in</h2>
-      <form onsubmit="event.preventDefault();const cb=location.search.includes('client_id=')?'/api/auth/oauth2/authorize'+location.search:'/';fetch('/api/auth/sign-in/magic-link',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:document.getElementById('e').value,callbackURL:cb})}).then(r=>r.ok?alert('Check your email.'):alert('Failed'))">
-        <input id="e" type="email" required placeholder="you@example.com" style="width:100%;padding:10px;margin:8px 0">
-        <button style="padding:10px 16px">Send magic link</button>
-      </form></body></html>`);
+    res.end(renderSignIn({ brand }));
     return;
   }
 
   if (url.pathname === "/consent") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(`<!doctype html><html><body style="font-family:system-ui;max-width:420px;margin:60px auto">
-      <h2>Authorize MCP Client</h2>
-      <button onclick="fetch('/api/auth/oauth2/consent',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({accept:true,oauth_query:location.search.slice(1)})}).then(r=>r.json()).then(d=>{if(d.url)location.href=d.url})">Approve</button>
-      </body></html>`);
+    res.end(renderConsent({ brand, searchParams: url.searchParams }));
     return;
   }
 
