@@ -123,7 +123,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(`<!doctype html><html><body style="font-family:system-ui;max-width:420px;margin:60px auto">
       <h2>Sign in</h2>
-      <form onsubmit="event.preventDefault();fetch('/api/auth/sign-in/magic-link',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:document.getElementById('e').value,callbackURL:location.search||'/'})}).then(r=>r.ok?alert('Check your email.'):alert('Failed'))">
+      <form onsubmit="event.preventDefault();const cb=location.search.includes('client_id=')?'/api/auth/oauth2/authorize'+location.search:'/';fetch('/api/auth/sign-in/magic-link',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:document.getElementById('e').value,callbackURL:cb})}).then(r=>r.ok?alert('Check your email.'):alert('Failed'))">
         <input id="e" type="email" required placeholder="you@example.com" style="width:100%;padding:10px;margin:8px 0">
         <button style="padding:10px 16px">Send magic link</button>
       </form></body></html>`);
