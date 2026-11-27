@@ -8,16 +8,17 @@ This repo is an agent-first kit for building, deploying, and patching single-ten
 - **Copy, own, adapt.** Never publish `mstack` as a black-box framework crate. Copy modules from `registry/` into `<app>/src/kit/` and record their versions in `<app>/mstack.json`.
 - **Single-tenant by default.** One container + one embedded Turso `.db` file per service/project. Routes are `/mcp` and `/health` (no `tenant_id`, no `project_id`).
 - **Zero PII in services.** Verify RFC 9068 JWTs via multi-issuer JWKS; store only `sub`. Send user notifications and cross-service events as HMAC-signed pub/sub webhooks via the local `outbox` table.
+- **Workflow boundary (MCP Tasks vs. Agents).** Deterministic, service-local jobs (bulk imports, exports, re-indexing, backups) belong *inside* the MCP service as **MCP Tasks** backed by the service's own Turso DB (1 DB, 1 transaction, 1 backup — no second embedded DB). Cross-service or LLM-driven workflows belong in the calling **agent / orchestrator**, not inside the MCP service.
 - **No `unwrap()` or `expect()` on request paths.** Always handle `SIGTERM` and `SIGINT` gracefully.
 - **Writing style.** Short, direct, no AI filler (follow `unslop` principles).
 
 ## Layout
 
-- `registry/` — Source of truth for copyable Rust modules (`core`, `auth`, `db-turso`, `events`).
+- `registry/` — Source of truth for copyable Rust modules (`core`, `auth`, `db-turso`, `events`, `members`).
 - `mstack.json` — Module versions, target paths, and required Cargo dependencies.
 - `services/template/` — Compilable reference service embedding all `registry/` modules (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` must stay green).
-- `services/auth/` — Magic-Link-Only Better Auth server (Node 26 + `node:sqlite`, `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/agent-auth`).
-- `infra/` — Uncloud Compose templates, backup scripts, observability (Vector → PostHog Cloud EU OTLP, Beszel), provider helpers (`providers/hetzner/`), and Blacksmith CI / CVE radar workflows.
+- `services/auth/` — Better Auth server (Node 26 + `node:sqlite`, Magic Link default, `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/agent-auth`).
+- `infra/` — Uncloud Compose templates, backup scripts, agent-first observability (OpenObserve on Rust + DataFusion with built-in MCP server, Vector, Beszel), provider helpers (`providers/hetzner/`), and Blacksmith CI / CVE radar workflows.
 - `skills/` — Executable agent playbooks:
   - `skills/mstack-init/SKILL.md` — Scaffold a new MCP service.
   - `skills/mstack-deploy/SKILL.md` — Provision host, init Uncloud, set DNS, deploy, smoke test.

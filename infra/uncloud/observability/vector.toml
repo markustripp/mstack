@@ -1,5 +1,6 @@
-# Ship structured JSON container logs from stdout to PostHog Cloud EU (Frankfurt) via OTLP.
-# Swap sink to VictoriaLogs or any OTLP endpoint without touching app code.
+# Ship structured JSON container logs from stdout to self-hosted OpenObserve
+# (Rust + DataFusion + native MCP server at /api/default/mcp).
+# Swap sink to PostHog Cloud EU or VictoriaLogs without touching app code.
 
 [sources.docker_logs]
 type = "docker_logs"
@@ -14,9 +15,21 @@ source = '''
   }
 '''
 
-[sinks.posthog_eu]
+[sinks.openobserve]
 type = "http"
 inputs = ["parse_json"]
-uri = "https://eu.i.posthog.com/i/v1/logs"
+uri = "${OPENOBSERVE_URL:-http://openobserve:5080}/api/default/mstack/_json"
 encoding.codec = "json"
-request.headers.Authorization = "Bearer ${POSTHOG_API_KEY}"
+auth.strategy = "basic"
+auth.user = "${ZO_ROOT_USER_EMAIL}"
+auth.password = "${ZO_ROOT_USER_PASSWORD}"
+batch.max_bytes = 1048576
+batch.timeout_secs = 5
+
+# Optional SaaS alternative (PostHog Cloud EU):
+# [sinks.posthog_eu]
+# type = "http"
+# inputs = ["parse_json"]
+# uri = "https://eu.i.posthog.com/i/v1/logs"
+# encoding.codec = "json"
+# request.headers.Authorization = "Bearer ${POSTHOG_API_KEY}"

@@ -206,7 +206,7 @@ impl Service {
         let now = Utc::now().to_rfc3339();
         let conn = self.db.connect().map_err(mcp::internal)?;
 
-        let emitted = db::transaction(&conn, mcp::internal, async {
+        let emitted = db::transaction(&conn, mcp::internal, || async {
             conn.execute(
                 "INSERT INTO notes (id, title, body, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
                 (

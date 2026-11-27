@@ -1,0 +1,21 @@
+# Self-hosted OpenObserve on Uncloud (ARM64 native, Rust + Apache DataFusion).
+# Exposes a built-in native MCP server at /api/default/mcp so coding agents can
+# query logs & traces directly for evals, validations, and automated fix PRs.
+# Typical idle RAM on ARM64: ~150-350 MiB.
+services:
+  openobserve:
+    image: public.ecr.aws/zinclabs/openobserve:latest
+    restart: unless-stopped
+    volumes:
+      - openobserve_data:/data
+    environment:
+      ZO_DATA_DIR: /data
+      ZO_ROOT_USER_EMAIL: ${ZO_ROOT_USER_EMAIL:?Set ZO_ROOT_USER_EMAIL}
+      ZO_ROOT_USER_PASSWORD: ${ZO_ROOT_USER_PASSWORD:?Set ZO_ROOT_USER_PASSWORD}
+      ZO_COMPACT_ENABLED: "true"
+      ZO_TELEMETRY: "false"
+    x-ports:
+      - "${OPENOBSERVE_DOMAIN:?Set OPENOBSERVE_DOMAIN}:5080/https"
+
+volumes:
+  openobserve_data:
