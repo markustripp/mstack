@@ -1,6 +1,7 @@
 // Magic-Link-Only Better Auth server with MCP OAuth 2.1, CIMD, and Agent Auth.
 // Uses Node 26 built-in node:sqlite and Resend HTTP API. Handles SIGTERM cleanly.
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -24,10 +25,65 @@ const resources = (process.env.MCP_RESOURCES ?? "http://localhost:3080/mcp")
   .filter(Boolean);
 const emailFrom = process.env.EMAIL_FROM ?? "mstack <no-reply@example.com>";
 const port = Number(process.env.PORT ?? 3081);
+const hubUrl = (process.env.MSTACK_HUB_URL ?? "").replace(/\/$/, "");
+const hubSecret = process.env.MSTACK_HUB_SECRET ?? "";
+const issuerUrl = `${authUrl}/api/auth`;
 
 mkdirSync(dirname(dbPath), { recursive: true });
 const db = new DatabaseSync(dbPath);
 db.exec("PRAGMA journal_mode = WAL;");
+
+async function fetchHubRole(sub, resource) {
+  if (!hubUrl || !hubSecret || !sub || !resource) return null;
+  try {
+    const qs = new URLSearchParams({ iss: issuerUrl, sub, resource });
+    const res = await fetch(`${hubUrl}/internal/role?${qs}`, {
+      headers: { "x-mstack-hub-secret": hubSecret },
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return typeof data?.role === "string" && data.role.length > 0 ? data.role : null;
+  } catch (err) {
+    console.warn(JSON.stringify({ level: "warn", msg: "hub-role-lookup-failed", err: String(err) }));
+    return null;
+  }
+}
+
+async function syncHubResources() {
+  if (!hubUrl || !hubSecret) return;
+  try {
+    const res = await fetch(`${hubUrl}/internal/resources`, {
+      headers: { "x-mstack-hub-secret": hubSecret },
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const list = Array.isArray(data?.resources) ? data.resources : [];
+    const now = new Date().toISOString();
+    const stmt = db.prepare(
+      `INSERT OR IGNORE INTO oauthResource
+       (id, identifier, name, dpopBoundAccessTokensRequired, disabled, policyVersion, createdAt, updatedAt)
+       VALUES (?, ?, ?, 0, 0, 1, ?, ?)`,
+    );
+    let added = 0;
+    for (const item of list) {
+      const identifier = typeof item === "string" ? item : item?.resource;
+      const name = typeof item === "string" ? item : item?.name || identifier;
+      if (!identifier || typeof identifier !== "string") continue;
+      if (!resources.includes(identifier)) {
+        resources.push(identifier);
+        added++;
+      }
+      stmt.run(randomUUID(), identifier, name, now, now);
+    }
+    if (added > 0) {
+      console.log(JSON.stringify({ level: "info", msg: "synced-hub-resources", added, total: resources.length }));
+    }
+  } catch (err) {
+    console.warn(JSON.stringify({ level: "warn", msg: "hub-resources-sync-failed", err: String(err) }));
+  }
+}
 
 async function sendEmail({ to, subject, text }) {
   const key = process.env.RESEND_API_KEY;
@@ -73,6 +129,12 @@ export const auth = betterAuth({
       allowDynamicClientRegistration: true,
       allowUnauthenticatedClientRegistration: true,
       clientRegistrationDefaultApplicationType: "infer",
+      customAccessTokenClaims: async ({ user, resources: tokenResources }) => {
+        const target = Array.isArray(tokenResources) ? tokenResources[0] : undefined;
+        if (!user?.id || !target) return {};
+        const role = await fetchHubRole(user.id, target);
+        return role ? { role } : {};
+      },
     }),
     cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
     agentAuth({
@@ -92,6 +154,9 @@ export const auth = betterAuth({
 
 const { runMigrations } = await getMigrations(auth.options);
 await runMigrations();
+await syncHubResources();
+const hubSyncTimer = hubUrl && hubSecret ? setInterval(syncHubResources, 30_000) : null;
+hubSyncTimer?.unref?.();
 
 const authHandler = toNodeHandler(auth);
 

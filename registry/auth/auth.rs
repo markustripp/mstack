@@ -42,11 +42,14 @@ struct IssuerState {
 }
 
 /// Verified caller identity (`iss` + `sub` only, never email/PII).
+/// Optional `role` comes from a signed claim issued by a trusted `mstack-hub`-backed auth server.
 #[derive(Clone, Debug)]
 pub struct Caller {
     #[allow(dead_code)]
     pub iss: String,
     pub sub: String,
+    #[allow(dead_code)]
+    pub role: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +62,7 @@ struct Claims {
     sub: String,
     #[allow(dead_code)]
     azp: Option<String>,
+    role: Option<String>,
 }
 
 impl Auth {
@@ -136,6 +140,7 @@ impl Auth {
         Ok(Caller {
             iss: state.issuer.clone(),
             sub: claims.sub,
+            role: claims.role.filter(|r| !r.is_empty()),
         })
     }
 
