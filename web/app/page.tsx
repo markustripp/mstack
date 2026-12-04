@@ -2,11 +2,23 @@ import { ArrowDown, ArrowUpRight } from 'lucide-react'
 import Image from 'next/image'
 import { CopySnippet } from '@/components/copy-snippet'
 
-const STATS = [
-  { value: '~5 MB RAM', label: 'Per Rust MCP service in production' },
-  { value: '€5.99 / mo', label: 'EU self-hosted on one ARM64 VPS' },
-  { value: 'Zero PII', label: '(iss, sub) JWT identity & hashed invites' },
-  { value: 'OAuth 2.1', label: 'PKCE + CIMD for Claude, ChatGPT & Web' },
+const BENEFITS = [
+  {
+    title: 'Security & Governance',
+    body: 'One OAuth 2.1 login, granular role permissions, zero PII in app databases, and instant access revocation across every AI client.',
+  },
+  {
+    title: 'EU-Compliant & Self-Hosted',
+    body: 'Runs on your own European servers. 100% open source, zero vendor lock-in, full ownership of code, data, and runtime.',
+  },
+  {
+    title: 'Fast & Effortlessly Scalable',
+    body: 'Compiled Rust built on Anthropic’s official rmcp SDK — native speed at ~5 MB RAM per service, scaling smoothly from one VPS to a cluster.',
+  },
+  {
+    title: 'One Stack, Zero Sprawl',
+    body: 'Fixed architectural guardrails so AI-built internal apps stay clean, predictable, and maintainable instead of becoming shadow IT.',
+  },
 ]
 
 const HUB_LIFECYCLE = [
@@ -39,6 +51,25 @@ const HUB_LIFECYCLE = [
     title: 'Deploy anywhere with Uncloud',
     detail:
       'Internal MCP containers run across Server 1 … Server n connected via Uncloud’s WireGuard mesh with automatic TLS. Start on a single €5.99/mo Hetzner server in Germany and add nodes without Kubernetes overhead.',
+  },
+]
+
+const HUB_SCREENSHOTS = [
+  {
+    src: '/screenshots/mstack-hub-catalog.png',
+    alt: 'mstack Hub App Catalog showing internal MCP services, Next.js web apps, external SaaS MCPs like HubSpot CRM and Shopify Store, live health status, role badges, bundles, and private drafts',
+    eyebrow: 'App Catalog & Governance',
+    title: 'Every internal & external AI tool in one place',
+    caption:
+      'Employees filter by MCP, Web-App, Claude-App, or External MCP, see live health telemetry, and get role-scoped access through team bundles like engineering and marketing.',
+  },
+  {
+    src: '/screenshots/mstack-hub-new-app.png',
+    alt: 'Create New Internal App modal in mstack Hub with multi-select components for Rust MCP Service, Next.js Web-App, and Claude App, App Name, description, private draft reservation, and Generate Starter Prompt button',
+    eyebrow: 'Guided App Creation',
+    title: 'From idea to governed draft in seconds',
+    caption:
+      'Select Rust MCP Service, Next.js Web-App, or Claude App, describe what the tool should do, reserve a private draft in the catalog, and generate a guardrailed starter prompt.',
   },
 ]
 
@@ -83,24 +114,17 @@ const SECRET_SAUCE = [
 
 const LIVE_PROOF = [
   {
-    name: 'apps.headcodecms.com',
-    role: 'Live mstack-hub App Store UI',
-    description:
-      'Next.js 16 internal AI App Store powered by a 5.3 MiB RAM Rust mstack-hub backend — OAuth 2.1 PKCE login, app catalog, role bundles, and Zero-PII invite links.',
-    href: 'https://apps.headcodecms.com',
-  },
-  {
     name: 'headcodecms.com',
     role: 'Flagship Headcode CMS v4',
     description:
-      'Single-tenant headless CMS built on mstack — Rust rmcp backend, embedded Turso database, local media storage, and Next.js App Router frontend.',
+      'Production single-tenant headless CMS built on mstack — Rust rmcp backend, embedded Turso database, local media storage, and Next.js App Router frontend.',
     href: 'https://headcodecms.com',
   },
   {
     name: 'v4.headcodecms.com',
     role: 'Public read-only MCP demo',
     description:
-      'Connect Claude Code, Claude Desktop, or any MCP client straight to a live production mstack service and inspect schemas, content, and embedded skills.',
+      'Connect Claude Code, Claude Desktop, or any MCP client straight to a live production mstack service and inspect schemas, content, and embedded skills — no login required.',
     href: 'https://v4.headcodecms.com',
   },
   {
@@ -195,7 +219,7 @@ export default function HomePage() {
               Secret Sauce
             </a>
             <a href="#demo" className="transition-colors hover:text-foreground">
-              Live Demo
+              Live Proof
             </a>
           </nav>
 
@@ -212,65 +236,65 @@ export default function HomePage() {
       </header>
 
       <main className="flex-1">
-        {/* Hero */}
+        {/* Hero — Start with WHY (Simon Sinek) */}
         <section className="border-b py-16 md:py-24">
           <Container>
             <p className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground">
-              Open-Source Rust MCP Stack ❋ Internal AI App Store
+              Sovereign AI Infrastructure ❋ Open Source
             </p>
 
             <h1 className="mt-6 max-w-4xl text-5xl font-extrabold leading-[0.98] tracking-[-0.05em] text-foreground sm:text-6xl md:text-7xl">
-              Your company’s internal AI App Store.
+              Own your company’s AI software. Keep full control.
             </h1>
 
             <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl">
-              AI lets every team build internal tools in hours — until auth, permissions, shadow
-              databases, and agent access fall apart.{' '}
-              <span className="text-foreground">mstack</span> gives every service a fixed, ~5 MB
-              Rust MCP foundation. <span className="text-foreground">mstack-hub</span> turns them
-              into one governed App Store for humans and AI agents.
+              AI makes it faster than ever for teams to build internal tools instead of renting
+              another bloated SaaS. Without a shared foundation, that turns into shadow IT,
+              scattered API keys, and unmaintainable prototypes.{' '}
+              <span className="text-foreground">mstack</span> and{' '}
+              <span className="text-foreground">mstack-hub</span> let IT say yes to AI-built
+              software — secure, EU-compliant, on your own servers, and governed like a company App
+              Store.
             </p>
 
             <div className="mt-9 flex flex-wrap items-center gap-3">
               <a
-                href="https://apps.headcodecms.com"
-                target="_blank"
-                rel="noopener noreferrer"
+                href="#architecture"
                 className="inline-flex items-center gap-1.5 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
               >
-                Open Live App Store
-                <ArrowUpRight className="size-4" />
+                How it works
+                <ArrowDown className="size-4" />
+              </a>
+              <a
+                href="#app-store"
+                className="inline-flex items-center gap-1.5 rounded-full border px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
+              >
+                See the App Store
+                <ArrowDown className="size-4" />
               </a>
               <a
                 href="https://github.com/markustripp/mstack"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full border px-5 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
-              >
-                Explore mstack
-                <ArrowUpRight className="size-4" />
-              </a>
-              <a
-                href="#architecture"
                 className="inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
               >
-                3-step walkthrough
-                <ArrowDown className="size-4" />
+                GitHub (MIT)
+                <ArrowUpRight className="size-4" />
               </a>
             </div>
 
-            <dl className="mt-14 grid grid-cols-2 gap-6 border-t pt-8 sm:grid-cols-4">
-              {STATS.map((stat) => (
-                <div key={stat.value}>
-                  <dt className="font-mono text-lg font-semibold tracking-tight text-foreground sm:text-xl">
-                    {stat.value}
-                  </dt>
-                  <dd className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    {stat.label}
-                  </dd>
+            <div className="mt-14 grid gap-6 border-t pt-8 sm:grid-cols-2 lg:grid-cols-4">
+              {BENEFITS.map((benefit) => (
+                <div key={benefit.title}>
+                  <h2 className="text-sm font-semibold tracking-tight text-foreground">
+                    {benefit.title}
+                  </h2>
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                    {benefit.body}
+                  </p>
                 </div>
               ))}
-            </dl>
+            </div>
           </Container>
         </section>
 
@@ -452,6 +476,64 @@ export default function HomePage() {
                 </li>
               ))}
             </ol>
+
+            {/* Product Screenshots — Inside mstack-hub */}
+            <div id="app-store" className="mt-16 scroll-mt-24">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p className="font-mono text-xs uppercase tracking-[0.18em] text-muted-foreground">
+                    Inside mstack-hub ❋ Live Production UI
+                  </p>
+                  <h3 className="mt-2 text-2xl font-bold tracking-tight text-foreground">
+                    What employees and IT admins actually see.
+                  </h3>
+                </div>
+                <span className="font-mono text-xs text-muted-foreground">
+                  OAuth 2.1 PKCE · Next.js 16 · 5.3 MiB Rust backend
+                </span>
+              </div>
+
+              <div className="mt-8 grid gap-6 md:grid-cols-2">
+                {HUB_SCREENSHOTS.map((shot) => (
+                  <figure
+                    key={shot.src}
+                    className="flex flex-col overflow-hidden rounded-2xl border bg-card"
+                  >
+                    <div className="flex items-center justify-between border-b bg-background/60 px-4 py-2.5">
+                      <div className="flex items-center gap-1.5" aria-hidden="true">
+                        <span className="size-2.5 rounded-full bg-white/15" />
+                        <span className="size-2.5 rounded-full bg-white/15" />
+                        <span className="size-2.5 rounded-full bg-white/15" />
+                      </div>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        apps.headcodecms.com
+                      </span>
+                      <span className="w-8" aria-hidden="true" />
+                    </div>
+
+                    <div className="bg-[#09090b]">
+                      <Image
+                        src={shot.src}
+                        alt={shot.alt}
+                        width={1304}
+                        height={1724}
+                        className="h-auto w-full"
+                      />
+                    </div>
+
+                    <figcaption className="flex-1 border-t p-5">
+                      <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
+                        {shot.eyebrow}
+                      </p>
+                      <p className="mt-1.5 text-sm font-semibold text-foreground">{shot.title}</p>
+                      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                        {shot.caption}
+                      </p>
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            </div>
           </Container>
         </section>
 
@@ -506,8 +588,9 @@ export default function HomePage() {
             </h2>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground md:text-lg">
               The entire Headcode organization — CMS backend, OAuth 2.1 Auth server, and the{' '}
-              <span className="text-foreground">mstack-hub</span> App Store — runs live on a single
-              ARM64 Hetzner VPS in Europe, serving Next.js frontends and live Claude clients today.
+              <span className="text-foreground">mstack-hub</span> App Store shown above — runs live
+              on a single ARM64 Hetzner VPS in Europe, serving Next.js frontends and live Claude
+              clients today.
             </p>
 
             <div className="mt-10 divide-y border-y">

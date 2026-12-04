@@ -15,13 +15,13 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'mstack & mstack-hub — Your Company’s Internal AI App Store',
+  title: 'mstack & mstack-hub — Own Your Company’s AI Software. Keep Full Control.',
   description:
-    'mstack is a single-tenant Rust MCP & Next.js stack (~5 MB RAM, OAuth 2.1, Zero PII). mstack-hub turns internal MCP services, web apps, and external SaaS into one governed AI App Store.',
+    'Say yes to AI-built internal software without shadow IT or vendor lock-in. Secure, EU-compliant, open-source Rust MCP infrastructure and an Internal AI App Store on your own servers.',
   openGraph: {
-    title: 'mstack & mstack-hub — Your Company’s Internal AI App Store',
+    title: 'mstack & mstack-hub — Own Your Company’s AI Software. Keep Full Control.',
     description:
-      'Single-tenant Rust MCP services (~5 MB RAM), Better Auth OAuth 2.1, Next.js web apps, and one internal AI App Store for humans and agents.',
+      'Secure, EU-compliant, open-source platform to build, govern, and run internal AI apps on your own servers — built on Rust, Anthropic’s rmcp SDK, Better Auth, and Next.js.',
     type: 'website',
   },
 }
