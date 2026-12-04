@@ -294,9 +294,9 @@ export default function HomePage() {
 
             <DiagramCard
               src="/diagrams/ai-architecture.png"
-              alt="AI Architecture diagram showing Users and Triggers connecting via Internal Apps, AI Chat (Claude, ChatGPT), External Apps, and AI Workflows across a Better Auth OAuth boundary to Internal MCP and External MCP services"
-              width={1180}
-              height={602}
+              alt="AI Architecture diagram showing Users and Triggers (Slack, Email, Cron) connecting via Internal Apps (Web, Claude), AI Chat (Claude, ChatGPT), External Apps (SaaS Web), and AI Workflows (eve, Mastra) across a Better Auth OAuth boundary to Internal MCP and External MCP services"
+              width={1188}
+              height={610}
               caption="Step 01 — AI Architecture: one Auth boundary across every human and agent client"
               priority
             />
