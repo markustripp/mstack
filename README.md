@@ -2,6 +2,8 @@
 
 An agent-first **MCP SDK and backend stack for Rust**, built on [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) — the official Rust MCP SDK (created by Anthropic's Model Context Protocol team).
 
+> Architecture overview & diagrams: **[mstack.mext.at](https://mstack.mext.at)** · Internal MCP App Store: **[`mstack-hub`](https://github.com/markustripp/mstack-hub)** · Flagship CMS: **[Headcode CMS](https://headcodecms.com)**
+
 - **Starts in milliseconds** — ~14 ms boot including database migrations.
 - **Memory in MB, not GB** — ~7 MiB RAM per service; run 100+ isolated internal MCP services on one €4 ARM server.
 - **Built for agents** — coding agents scaffold, deploy, back up, move services across hosts, and patch CVEs from Linux to app code.
@@ -60,6 +62,13 @@ Single-writer embedded DBs intentionally trade 1–2 seconds on container swap (
 - Agent instructions: [`AGENTS.md`](AGENTS.md)
 - Registry manifest: [`mstack.json`](mstack.json)
 - Agent playbooks: [`skills/mstack-init`](skills/mstack-init/SKILL.md), [`skills/mstack-deploy`](skills/mstack-deploy/SKILL.md), [`skills/mstack-move`](skills/mstack-move/SKILL.md), [`skills/mstack-sync`](skills/mstack-sync/SKILL.md), [`skills/mstack-audit`](skills/mstack-audit/SKILL.md)
+
+## Ecosystem
+
+- **[mstack.mext.at](https://mstack.mext.at)** — Architecture overview, diagrams, and walkthrough
+- **[`markustripp/mstack-hub`](https://github.com/markustripp/mstack-hub)** — Scale `mstack` services into an internal MCP App Store (catalog, role bundles, zero-PII onboarding)
+- **[Headcode CMS](https://headcodecms.com)** ([`headcodecms/headcodecms`](https://github.com/headcodecms/headcodecms)) — Single-tenant agentic web CMS built on `mstack`
+- **[mext.at](https://mext.at)** — Articles and notes by Markus Tripp
 
 ## License
 
