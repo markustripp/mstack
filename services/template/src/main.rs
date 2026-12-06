@@ -23,6 +23,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::kit::{
+    audit::{self, AccessKind},
     auth::{self, Auth},
     db::{self, Db},
     events,
@@ -51,7 +52,7 @@ struct Service {
     skills: Option<Arc<SkillCatalog>>,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, Serialize, JsonSchema)]
 struct CreateNoteParams {
     /// Short title of the note.
     title: String,
@@ -170,26 +171,31 @@ impl Service {
         &self,
         Extension(parts): Extension<Parts>,
     ) -> Result<Json<Notes>, ErrorData> {
-        let _caller = auth::caller(&parts)?;
-        let conn = self.db.connect().map_err(mcp::internal)?;
-        let mut rows = conn
-            .query(
-                "SELECT id, title, body, created_by, created_at FROM notes ORDER BY created_at DESC",
-                (),
-            )
-            .await
-            .map_err(mcp::internal)?;
-        let mut notes = Vec::new();
-        while let Some(row) = rows.next().await.map_err(mcp::internal)? {
-            notes.push(Note {
-                id: row.get(0).map_err(mcp::internal)?,
-                title: row.get(1).map_err(mcp::internal)?,
-                body: row.get(2).map_err(mcp::internal)?,
-                created_by: row.get(3).map_err(mcp::internal)?,
-                created_at: row.get(4).map_err(mcp::internal)?,
-            });
-        }
-        Ok(Json(Notes { notes }))
+        let caller = auth::caller(&parts)?;
+        let call =
+            audit::ToolCall::new(SERVICE_NAME, "notes_list", AccessKind::Read, caller, &parts);
+        call.run(async {
+            let conn = self.db.connect().map_err(mcp::internal)?;
+            let mut rows = conn
+                .query(
+                    "SELECT id, title, body, created_by, created_at FROM notes ORDER BY created_at DESC",
+                    (),
+                )
+                .await
+                .map_err(mcp::internal)?;
+            let mut notes = Vec::new();
+            while let Some(row) = rows.next().await.map_err(mcp::internal)? {
+                notes.push(Note {
+                    id: row.get(0).map_err(mcp::internal)?,
+                    title: row.get(1).map_err(mcp::internal)?,
+                    body: row.get(2).map_err(mcp::internal)?,
+                    created_by: row.get(3).map_err(mcp::internal)?,
+                    created_at: row.get(4).map_err(mcp::internal)?,
+                });
+            }
+            Ok(Json(Notes { notes }))
+        })
+        .await
     }
 
     #[tool(
@@ -203,44 +209,57 @@ impl Service {
     ) -> Result<Json<CreatedNote>, ErrorData> {
         let caller = auth::caller(&parts)?;
         let id = Uuid::new_v4().to_string();
-        let now = Utc::now().to_rfc3339();
-        let conn = self.db.connect().map_err(mcp::internal)?;
+        let mut call = audit::ToolCall::new(
+            SERVICE_NAME,
+            "note_create",
+            AccessKind::Write,
+            caller,
+            &parts,
+        )
+        .with_args(&params);
+        call.set_target(&id);
 
-        let emitted = db::transaction(&conn, mcp::internal, || async {
-            conn.execute(
-                "INSERT INTO notes (id, title, body, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-                (
-                    id.as_str(),
-                    params.title.as_str(),
-                    params.body.as_str(),
-                    caller.sub.as_str(),
-                    now.as_str(),
-                ),
-            )
-            .await
-            .map_err(mcp::internal)?;
-            events::emit(
-                &conn,
-                &self.source,
-                "service.note.created",
-                Some(&caller.sub),
-                json!({ "note_id": id, "title": params.title }),
-            )
-            .await
-            .map_err(mcp::internal)
+        call.run(async {
+            let now = Utc::now().to_rfc3339();
+            let conn = self.db.connect().map_err(mcp::internal)?;
+
+            let emitted = db::transaction(&conn, mcp::internal, || async {
+                conn.execute(
+                    "INSERT INTO notes (id, title, body, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    (
+                        id.as_str(),
+                        params.title.as_str(),
+                        params.body.as_str(),
+                        caller.sub.as_str(),
+                        now.as_str(),
+                    ),
+                )
+                .await
+                .map_err(mcp::internal)?;
+                events::emit(
+                    &conn,
+                    &self.source,
+                    "service.note.created",
+                    Some(&caller.sub),
+                    json!({ "note_id": id, "title": params.title }),
+                )
+                .await
+                .map_err(mcp::internal)
+            })
+            .await?;
+
+            Ok(Json(CreatedNote {
+                note: Note {
+                    id,
+                    title: params.title,
+                    body: params.body,
+                    created_by: caller.sub.clone(),
+                    created_at: now,
+                },
+                event_id: emitted.id,
+            }))
         })
-        .await?;
-
-        Ok(Json(CreatedNote {
-            note: Note {
-                id,
-                title: params.title,
-                body: params.body,
-                created_by: caller.sub.clone(),
-                created_at: now,
-            },
-            event_id: emitted.id,
-        }))
+        .await
     }
 
     #[tool(
@@ -251,14 +270,26 @@ impl Service {
         &self,
         Extension(parts): Extension<Parts>,
     ) -> Result<Json<BackupResult>, ErrorData> {
-        let _caller = auth::caller(&parts)?;
-        let ts = Utc::now().format("%Y%m%dT%H%M%SZ");
-        let dest = self.data_dir.join("backups").join(format!("snap-{ts}.db"));
-        let size_bytes = self.db.backup_to(&dest).await.map_err(mcp::internal)?;
-        Ok(Json(BackupResult {
-            path: dest.display().to_string(),
-            size_bytes,
-        }))
+        let caller = auth::caller(&parts)?;
+        let call = audit::ToolCall::new(
+            SERVICE_NAME,
+            "backup_snapshot",
+            AccessKind::Admin,
+            caller,
+            &parts,
+        );
+        // When paired with mstack-hub signed role claims, enforce explicit role guards:
+        // call.require_role(&["admin"])?;
+        call.run(async {
+            let ts = Utc::now().format("%Y%m%dT%H%M%SZ");
+            let dest = self.data_dir.join("backups").join(format!("snap-{ts}.db"));
+            let size_bytes = self.db.backup_to(&dest).await.map_err(mcp::internal)?;
+            Ok(Json(BackupResult {
+                path: dest.display().to_string(),
+                size_bytes,
+            }))
+        })
+        .await
     }
 }
 

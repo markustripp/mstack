@@ -13,6 +13,7 @@ jobs:
 
       - name: Check registry/ matches services/template/src/kit/
         run: |
+          diff -u registry/core/audit.rs services/template/src/kit/audit.rs
           diff -u registry/core/mcp.rs services/template/src/kit/mcp.rs
           diff -u registry/core/skills.rs services/template/src/kit/skills.rs
           diff -u registry/core/storage.rs services/template/src/kit/storage.rs
@@ -20,11 +21,13 @@ jobs:
           diff -u registry/db-turso/db.rs services/template/src/kit/db.rs
           diff -u registry/events/events.rs services/template/src/kit/events.rs
 
-      - name: Check services/auth syntax
+      - name: Check JS syntax (auth + smoke)
         uses: actions/setup-node@v4
         with:
           node-version: "26"
-      - run: node --check services/auth/server.mjs
+      - run: |
+          node --check services/auth/server.mjs
+          node --check services/template/scripts/smoke.mjs
 
       - name: Check Rust template (fmt, clippy, test)
         working-directory: services/template

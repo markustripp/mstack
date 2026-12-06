@@ -28,10 +28,11 @@ An agent-first **MCP SDK and backend stack for Rust**, built on [`rmcp`](https:/
 
 ## What's inside
 
-- **Copy, own, adapt (`registry/`):** Plain Rust modules (`mcp.rs`, `auth.rs`, `db.rs`, `events.rs`, `members.rs`, `skills.rs`, `storage.rs`) — no traits, no hidden framework magic. Single-tenant by design: one container, one `.db` file, routes at `/mcp` and `/health` (no `tenant_id`, no `project_id`).
+- **Copy, own, adapt (`registry/`):** Plain Rust modules (`audit.rs`, `mcp.rs`, `auth.rs`, `db.rs`, `events.rs`, `members.rs`, `skills.rs`, `storage.rs`) — no traits, no hidden framework magic. Single-tenant by design: one container, one `.db` file, routes at `/mcp` and `/health` (no `tenant_id`, no `project_id`).
 - **Rust + `rmcp 3.11`:** Stateless by default, optional stateful sessions for MCP **Elicitation** & **Tasks**, built-in **MCP Skills (`skills-fs`)** served straight from your server with SHA-256 verification. Rule of thumb: deterministic, service-local jobs belong inside the MCP service as **MCP Tasks**; cross-service LLM workflows belong in the orchestrator/agent.
+- **Zero-PII Tool Audit Log & Explicit Role Guards (`audit.rs`):** Every MCP tool call emits one flat structured JSON event (`target: "mstack::audit"`) to `stdout` with `event_id` (UUID v7), W3C `trace_id`, `(actor_iss, actor_sub, actor_role, client_id)`, `tool_name`, `access_kind`, optional `target_id`, canonical SHA-256 `args_hash`, `decision`, `approval_mode`, `status`, and `duration_ms` — never emails, names, or raw payloads. Zero Turso write-lock, zero extra RAM; Vector ships events directly to OpenObserve (DataFusion/Parquet) or any SIEM.
 - **Native Turso (`0.9`):** Embedded Rust SQLite rewrite with MVCC (`BEGIN CONCURRENT` + automatic conflict retry), `PRAGMA user_version` migrations, and online `VACUUM INTO` backups — no `sqlx` layer needed. Unless a single service needs 100+ tables, 100M+ rows, or Postgres-only extensions, an embedded `.db` file beats a shared database cluster on speed, isolation, and cost.
-- **Zero-PII Auth (`services/auth`):** Powered by [Better Auth](https://better-auth.com) — magic links by default, plus email/password, social login, OAuth 2.1 (`@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/agent-auth`), and enterprise SSO when needed. Services verify RFC 9068 JWTs via multi-issuer JWKS and only ever see `sub` (never emails or secrets).
+- **Zero-PII Auth (`services/auth`):** Powered by [Better Auth](https://better-auth.com) — magic links by default, plus email/password, social login, OAuth 2.1 (`@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/agent-auth`), and enterprise SSO when needed. Services verify RFC 9068 JWTs via multi-issuer JWKS (with optional `issuer|jwks_url` overrides for Docker Compose or Microsoft Entra ID / Keycloak) and only ever see `sub` + `client_id` (never emails or secrets).
 - **Pub/Sub Event Outbox:** Services write domain events (e.g. `headcode.published`, `analytics.dataset.updated`, `user.notify`) with a CloudEvents `source` inside the same DB transaction. A background worker delivers HMAC-SHA256-signed webhooks to Vercel Eve, Mastra, or any HTTP endpoint.
 - **Agent-First Observability & Provider-Neutral:** Services log structured JSON via `tracing` to `stdout` (`uc logs` by default, 0 MB overhead). When scaling to multiple services, add self-hosted **OpenObserve** (Rust + Apache DataFusion, ~200 MiB RAM on ARM64, built-in native MCP server at `/api/default/mcp` for agent evals, debugging, and automated fix PRs) via Vector. Hetzner ARM64, Kiri, Vercel DNS, and OpenObserve are the defaults — swap any piece without touching app code.
 
@@ -50,6 +51,44 @@ No manual patching, no SSH maintenance weekends — **agents detect, audit, test
 | **Auth / Web** | Vercel frontend switches atomically; Better Auth rolls via `uc deploy` with `SIGTERM` shutdown | 0 s / ~1–2 s |
 
 Single-writer embedded DBs intentionally trade 1–2 seconds on container swap (`stop-first` + `SIGTERM` + 14 ms Rust boot) for massive simplicity and isolation. Cached frontends never notice.
+
+---
+
+## Try it locally (3 minutes)
+
+Run the reference Rust MCP service + Better Auth OAuth 2.1 server locally — no domain, no email API key, and no external database required:
+
+```bash
+git clone https://github.com/markustripp/mstack.git && cd mstack
+docker compose up -d --build
+node services/template/scripts/smoke.mjs
+```
+
+The smoke script runs the full MCP OAuth 2.1 flow (`401` RFC 9728 discovery → Dynamic Client Registration → dev magic-link sign-in → PKCE → EdDSA `at+jwt` → `note_create`, `notes_list`, and online `VACUUM INTO` backup).
+
+Inspect the emitted Zero-PII audit trail:
+
+```bash
+docker compose logs service | grep mstack::audit
+```
+
+```json
+{"timestamp":"2026-12-06T09:47:33.063017Z","level":"INFO","message":"mcp audit","event_id":"01a24ac0-6746-74d8-bc06-3cc2310fcaa8","event_type":"mcp.tool.call","trace_id":"775107b1735412bb235ff73cf158b305","actor_iss":"http://localhost:3081/api/auth","actor_sub":"h0nBxMH9YzXnZtzkcKYqAlKC6MXmjD8t","client_id":"mLdcbwSZImwejIhCQhUsxSdaWYlBmxjh","service":"mstack-service","tool_name":"note_create","access_kind":"write","target_id":"c9abdb47-d94f-493e-bd8a-3c00fc590825","args_hash":"sha256:5d845233...","decision":"allow","approval_mode":"none","status":"ok","duration_ms":1,"target":"mstack::audit"}
+```
+
+**Prefer native local dev (Node 26 + Rust)?**
+
+```bash
+# Terminal 1 — Better Auth (logs dev magic links to /tmp/mstack-auth.log)
+cd services/auth && npm install
+BETTER_AUTH_SECRET=local-dev-secret-change-in-production-32bytes node server.mjs | tee /tmp/mstack-auth.log
+
+# Terminal 2 — Rust MCP service (~14 ms boot)
+cd services/template && cargo run
+
+# Terminal 3 — End-to-end OAuth 2.1 + MCP smoke test
+SMOKE_AUTH_LOG=/tmp/mstack-auth.log node services/template/scripts/smoke.mjs
+```
 
 ---
 

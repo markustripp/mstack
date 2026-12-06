@@ -1,5 +1,7 @@
 # Ship structured JSON container logs from stdout to self-hosted OpenObserve
 # (Rust + DataFusion + native MCP server at /api/default/mcp).
+# Services flatten tracing fields to top-level JSON keys, so `target == "mstack::audit"`
+# events land with top-level columns (actor_sub, client_id, tool_name, decision, duration_ms, ...).
 # Swap sink to PostHog Cloud EU or VictoriaLogs without touching app code.
 
 [sources.docker_logs]
@@ -26,5 +28,8 @@ auth.password = "${ZO_ROOT_USER_PASSWORD}"
 batch.max_bytes = 1048576
 batch.timeout_secs = 5
 
+# Optional: route `target == "mstack::audit"` into a dedicated `mstack_audit` stream
+# with a Vector `route` transform for separate retention / Parquet archival.
+#
 # To ship to PostHog Cloud EU instead, replace the sink above with:
 # uri = "https://eu.i.posthog.com/i/v1/logs" and Bearer <POSTHOG_API_KEY>.

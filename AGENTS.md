@@ -14,9 +14,10 @@ This repo is an agent-first kit for building, deploying, and patching single-ten
 
 ## Layout
 
-- `registry/` — Source of truth for copyable Rust modules (`core`, `auth`, `db-turso`, `events`, `members`).
+- `compose.yaml` — 3-minute local quickstart (`services/auth` + `services/template`, zero external dependencies).
+- `registry/` — Source of truth for copyable Rust modules (`core` incl. `audit.rs`, `auth`, `db-turso`, `events`, `members`).
 - `mstack.json` — Module versions, target paths, and required Cargo dependencies.
-- `services/template/` — Compilable reference service embedding all `registry/` modules (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` must stay green).
+- `services/template/` — Compilable reference service embedding all `registry/` modules plus `scripts/smoke.mjs` (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` must stay green).
 - `services/auth/` — Better Auth server (Node 26 + `node:sqlite`, Magic Link default, `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/agent-auth`).
 - `infra/` — Uncloud Compose templates, backup scripts, agent-first observability (OpenObserve on Rust + DataFusion with built-in MCP server, Vector, Beszel), provider helpers (`providers/hetzner/`), and Blacksmith CI / CVE radar workflows.
 - `skills/` — Executable agent playbooks:
