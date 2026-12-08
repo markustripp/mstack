@@ -11,9 +11,11 @@ import {
   listNotes,
   logout,
 } from "@/api/mcp";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Badge, Card } from "@/components/ui/card";
-import { Input, Textarea } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 export function App() {
   const queryClient = useQueryClient();

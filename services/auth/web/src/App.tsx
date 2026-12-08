@@ -3,6 +3,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, Mail, Moon, ShieldCheck, Sun } from "lucide-react";
 
 import { getAuthUiConfig, requestMagicLink, submitConsent } from "@/api/auth";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 function ThemeToggle() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
@@ -69,7 +73,7 @@ function SignInView({ brand }: { brand: string }) {
       </div>
 
       {sentTo ? (
-        <div className="flex flex-col items-center gap-4 rounded-lg border bg-card p-6 text-center">
+        <Card className="flex flex-col items-center gap-4 p-6 text-center">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg border bg-background">
             <Mail className="h-4 w-4" />
           </div>
@@ -79,52 +83,48 @@ function SignInView({ brand }: { brand: string }) {
             <p className="font-mono text-sm font-medium">{sentTo}</p>
           </div>
           <p className="text-xs text-muted-foreground">The link expires in 10 minutes.</p>
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={() => {
               setSentTo(null);
               mutation.reset();
             }}
-            className="w-full cursor-pointer rounded-md border px-3.5 py-2 text-sm font-medium transition hover:bg-muted"
+            className="w-full"
           >
             Use a different email
-          </button>
-        </div>
+          </Button>
+        </Card>
       ) : (
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-lg border bg-card p-6">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="email" className="text-sm font-medium">
-              Email
-            </label>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              autoFocus
-              required
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </div>
-          {errorMessage && (
-            <div
-              role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-            >
-              {errorMessage}
+        <Card className="p-6">
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                autoFocus
+                required
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
-          )}
-          <button
-            type="submit"
-            disabled={mutation.isPending}
-            className="w-full cursor-pointer rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
-          >
-            {mutation.isPending ? "Sending link…" : "Continue with email"}
-          </button>
-        </form>
+            {errorMessage && (
+              <div
+                role="alert"
+                className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
+                {errorMessage}
+              </div>
+            )}
+            <Button type="submit" disabled={mutation.isPending} className="w-full">
+              {mutation.isPending ? "Sending link…" : "Continue with email"}
+            </Button>
+          </form>
+        </Card>
       )}
 
       <p className="text-center text-xs text-muted-foreground">
@@ -176,7 +176,7 @@ function ConsentView({ brand }: { brand: string }) {
         <p className="text-sm text-muted-foreground">Review access requested via {brand} Auth.</p>
       </div>
 
-      <div className="flex flex-col gap-4 rounded-lg border bg-card p-6">
+      <Card className="flex flex-col gap-4 p-6">
         <div className="space-y-2 rounded-md border bg-background/50 p-3 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground">Application</span>
@@ -215,24 +215,24 @@ function ConsentView({ brand }: { brand: string }) {
         )}
 
         <div className="flex gap-2">
-          <button
+          <Button
             type="button"
             disabled={mutation.isPending}
             onClick={() => mutation.mutate(true)}
-            className="flex-1 cursor-pointer rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+            className="flex-1"
           >
             {mutation.isPending ? "Authorizing…" : "Approve access"}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="outline"
             disabled={mutation.isPending}
             onClick={() => mutation.mutate(false)}
-            className="cursor-pointer rounded-md border px-3.5 py-2 text-sm font-medium transition hover:bg-muted disabled:opacity-50"
           >
             Cancel
-          </button>
+          </Button>
         </div>
-      </div>
+      </Card>
 
       <p className="text-center text-xs text-muted-foreground">
         OAuth 2.1 + PKCE · Scoped access token bound to this service
