@@ -4,4 +4,5 @@ pub mod db;
 pub mod events;
 pub mod mcp;
 pub mod skills;
+pub mod spa;
 pub mod storage;

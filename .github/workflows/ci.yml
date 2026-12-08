@@ -16,6 +16,7 @@ jobs:
           diff -u registry/core/audit.rs services/template/src/kit/audit.rs
           diff -u registry/core/mcp.rs services/template/src/kit/mcp.rs
           diff -u registry/core/skills.rs services/template/src/kit/skills.rs
+          diff -u registry/core/spa.rs services/template/src/kit/spa.rs
           diff -u registry/core/storage.rs services/template/src/kit/storage.rs
           diff -u registry/auth/auth.rs services/template/src/kit/auth.rs
           diff -u registry/db-turso/db.rs services/template/src/kit/db.rs
@@ -28,6 +29,22 @@ jobs:
       - run: |
           node --check services/auth/server.mjs
           node --check services/template/scripts/smoke.mjs
+
+      - name: Check template Vite SPA (lint, typecheck, build)
+        working-directory: services/template/web
+        run: |
+          npm install --no-audit --no-fund
+          npm run lint
+          npm run typecheck
+          npm run build
+
+      - name: Check auth Vite SPA (lint, typecheck, build)
+        working-directory: services/auth/web
+        run: |
+          npm install --no-audit --no-fund
+          npm run lint
+          npm run typecheck
+          npm run build
 
       - name: Check Rust template (fmt, clippy, test)
         working-directory: services/template

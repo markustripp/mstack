@@ -2,8 +2,8 @@
 // Uses Node 26 built-in node:sqlite and Resend HTTP API. Handles SIGTERM cleanly.
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, extname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { agentAuth } from "@better-auth/agent-auth";
@@ -14,11 +14,11 @@ import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { toNodeHandler } from "better-auth/node";
 import { jwt, magicLink } from "better-auth/plugins";
-import { renderConsent, renderSignIn } from "./ui.mjs";
 
 const authUrl = (process.env.AUTH_URL ?? "http://localhost:3081").replace(/\/$/, "");
 const brand = process.env.AUTH_BRAND ?? "Headcode";
 const dbPath = process.env.AUTH_DB_PATH ?? "./data/auth.db";
+const webDir = resolve(process.env.AUTH_WEB_DIR ?? "./web/dist");
 const resources = (process.env.MCP_RESOURCES ?? "http://localhost:3080/mcp")
   .split(",")
   .map((s) => s.trim())
@@ -160,12 +160,79 @@ hubSyncTimer?.unref?.();
 
 const authHandler = toNodeHandler(auth);
 
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".json": "application/json; charset=utf-8",
+  ".woff2": "font/woff2",
+};
+
+function serveAuthSpa(pathname, res) {
+  const indexPath = join(webDir, "index.html");
+  if (!existsSync(indexPath)) {
+    res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Auth UI not built. Run: cd services/auth/web && npm install && npm run build");
+    return;
+  }
+  const rel = pathname.replace(/^\/+/, "");
+  if (rel.includes("..") || rel.includes("\\") || rel.includes("\0")) {
+    res.writeHead(404);
+    res.end("not found");
+    return;
+  }
+  const candidate = rel ? resolve(webDir, rel) : indexPath;
+  if (
+    rel &&
+    candidate.startsWith(webDir) &&
+    existsSync(candidate) &&
+    statSync(candidate).isFile()
+  ) {
+    const ext = extname(candidate).toLowerCase();
+    const cache = rel.startsWith("assets/")
+      ? "public, max-age=31536000, immutable"
+      : "no-cache";
+    res.writeHead(200, {
+      "content-type": MIME[ext] ?? "application/octet-stream",
+      "cache-control": cache,
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+    });
+    res.end(readFileSync(candidate));
+    return;
+  }
+  if (rel && extname(rel)) {
+    res.writeHead(404);
+    res.end("not found");
+    return;
+  }
+  res.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-cache",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+  });
+  res.end(readFileSync(indexPath));
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", authUrl);
 
   if (url.pathname === "/health") {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ ok: true, mode: "magic-link-only" }));
+    return;
+  }
+
+  if (url.pathname === "/api/auth-ui-config") {
+    res.writeHead(200, {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+    });
+    res.end(JSON.stringify({ brand, providers: ["magic-link"] }));
     return;
   }
 
@@ -186,20 +253,13 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  if (url.pathname === "/sign-in") {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(renderSignIn({ brand }));
-    return;
-  }
-
-  if (url.pathname === "/consent") {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end(renderConsent({ brand, searchParams: url.searchParams }));
-    return;
-  }
-
   if (url.pathname.startsWith("/api/auth")) {
     return authHandler(req, res);
+  }
+
+  if (req.method === "GET" || req.method === "HEAD") {
+    serveAuthSpa(url.pathname, res);
+    return;
   }
 
   res.writeHead(404);

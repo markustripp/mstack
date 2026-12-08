@@ -59,9 +59,23 @@ function extractLastMagicLink(text) {
 
 const { origin, pathname } = new URL(mcpUrl);
 
-// 1. Health endpoint.
+// 1. Health endpoint + SPA auth config.
 const health = await step("health", () => fetch(`${origin}/health`).then((r) => r.json()));
 check(health.ok === true, `GET /health (host=${health.host})`);
+
+const authCfg = await step("auth/config", () =>
+  fetch(`${origin}/auth/config`).then((r) => r.json()),
+);
+check(authCfg.mcp_url === mcpUrl, `GET /auth/config (service=${authCfg.service})`);
+
+const spaRes = await step("GET /", () => fetch(`${origin}/`));
+if (spaRes.status === 200) {
+  const html = await spaRes.text();
+  check(
+    spaRes.headers.get("content-type")?.includes("text/html") && html.includes('<div id="root">'),
+    "GET / serves embedded Vite SPA",
+  );
+}
 
 // 2. Unauthenticated 401 with RFC 9728 resource metadata.
 const challenge = await step("challenge", () =>

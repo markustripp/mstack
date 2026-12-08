@@ -4,12 +4,13 @@
   "repository": "markustripp/mstack",
   "modules": {
     "core": {
-      "version": "0.2.0",
-      "description": "Axum + rmcp 3.11 bootstrap (stateless or stateful sessions), zero-PII structured tool audit log with explicit role guards, MCP skills-fs helper, local file storage, JSON tracing, HTTP timeouts, SIGTERM graceful shutdown.",
+      "version": "0.3.0",
+      "description": "Axum + rmcp 3.11 bootstrap (stateless or stateful sessions), zero-PII structured tool audit log with explicit role guards, static Vite SPA hosting with same-origin OAuth 2.1 PKCE routes, MCP skills-fs helper, local file storage, JSON tracing, HTTP timeouts, SIGTERM graceful shutdown.",
       "files": [
         { "from": "registry/core/audit.rs", "to": "src/kit/audit.rs" },
         { "from": "registry/core/mcp.rs", "to": "src/kit/mcp.rs" },
         { "from": "registry/core/skills.rs", "to": "src/kit/skills.rs" },
+        { "from": "registry/core/spa.rs", "to": "src/kit/spa.rs" },
         { "from": "registry/core/storage.rs", "to": "src/kit/storage.rs" }
       ],
       "crates": [
