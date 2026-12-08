@@ -9,7 +9,7 @@ This repo is an agent-first kit for building, deploying, and patching single-ten
 - **Single-tenant by default.** One container + one embedded Turso `.db` file per service/project. Routes are `/mcp` and `/health` (no `tenant_id`, no `project_id`).
 - **Zero PII in services.** Verify RFC 9068 JWTs via multi-issuer JWKS; store only `sub`. Send user notifications and cross-service events as HMAC-signed pub/sub webhooks via the local `outbox` table.
 - **Workflow boundary (MCP Tasks vs. Agents).** Deterministic, service-local jobs (bulk imports, exports, re-indexing, backups) belong *inside* the MCP service as **MCP Tasks** backed by the service's own Turso DB (1 DB, 1 transaction, 1 backup — no second embedded DB). Cross-service or LLM-driven workflows belong in the calling **agent / orchestrator**, not inside the MCP service.
-- **No `unwrap()` or `expect()` on request paths.** Always handle `SIGTERM` and `SIGINT` gracefully.
+- **No `unwrap()`, `expect()`, `panic!`, or `todo!` outside tests.** Mechanically enforced via `[lints.clippy]` in `Cargo.toml` + `clippy.toml` (`allow-*-in-tests = true`). Prefer `audit::begin(...)` as the default entry point in every `#[tool]` handler so the shortest path is audited. Always handle `SIGTERM` and `SIGINT` gracefully.
 - **Writing style.** Short, direct, no AI filler (follow `unslop` principles).
 
 ## Layout

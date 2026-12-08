@@ -22,7 +22,7 @@ Use this skill when creating a new Rust MCP service based on `mstack`.
 4. Record the exact module versions in `target_dir/mstack.json`.
 5. Update `SERVICE_NAME` in `src/main.rs`, package name in `Cargo.toml`, and binary name in `Dockerfile`.
 6. Replace the example `notes` table, tools, and `skills/usage/SKILL.md` with the service's real domain.
-7. Keep the service **single-tenant** (`/mcp`, `/health`, one `app.db` file) and **zero-PII** (store only `caller.sub`).
+7. Keep the service **single-tenant** (`/mcp`, `/health`, one `app.db` file), **zero-PII** (store only `caller.sub`), and start every `#[tool]` handler with `audit::begin(...)` (keep `[lints.clippy]` + `clippy.toml` intact).
 8. Verify before finishing:
    ```bash
    cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test

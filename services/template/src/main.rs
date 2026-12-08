@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::kit::{
     audit::{self, AccessKind},
-    auth::{self, Auth},
+    auth::Auth,
     db::{self, Db},
     events,
     mcp::{self, SessionMode},
@@ -171,9 +171,7 @@ impl Service {
         &self,
         Extension(parts): Extension<Parts>,
     ) -> Result<Json<Notes>, ErrorData> {
-        let caller = auth::caller(&parts)?;
-        let call =
-            audit::ToolCall::new(SERVICE_NAME, "notes_list", AccessKind::Read, caller, &parts);
+        let (_caller, call) = audit::begin(SERVICE_NAME, "notes_list", AccessKind::Read, &parts)?;
         call.run(async {
             let conn = self.db.connect().map_err(mcp::internal)?;
             let mut rows = conn
@@ -207,16 +205,9 @@ impl Service {
         Extension(parts): Extension<Parts>,
         Parameters(params): Parameters<CreateNoteParams>,
     ) -> Result<Json<CreatedNote>, ErrorData> {
-        let caller = auth::caller(&parts)?;
+        let (caller, call) = audit::begin(SERVICE_NAME, "note_create", AccessKind::Write, &parts)?;
         let id = Uuid::new_v4().to_string();
-        let mut call = audit::ToolCall::new(
-            SERVICE_NAME,
-            "note_create",
-            AccessKind::Write,
-            caller,
-            &parts,
-        )
-        .with_args(&params);
+        let mut call = call.with_args(&params);
         call.set_target(&id);
 
         call.run(async {
@@ -270,14 +261,8 @@ impl Service {
         &self,
         Extension(parts): Extension<Parts>,
     ) -> Result<Json<BackupResult>, ErrorData> {
-        let caller = auth::caller(&parts)?;
-        let call = audit::ToolCall::new(
-            SERVICE_NAME,
-            "backup_snapshot",
-            AccessKind::Admin,
-            caller,
-            &parts,
-        );
+        let (_caller, call) =
+            audit::begin(SERVICE_NAME, "backup_snapshot", AccessKind::Admin, &parts)?;
         // When paired with mstack-hub signed role claims, enforce explicit role guards:
         // call.require_role(&["admin"])?;
         call.run(async {
