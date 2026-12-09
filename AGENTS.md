@@ -15,10 +15,10 @@ This repo is an agent-first kit for building, deploying, and patching single-ten
 ## Layout
 
 - `compose.yaml` — 3-minute local quickstart (`services/auth` + `services/template`, zero external dependencies).
-- `registry/` — Source of truth for copyable Rust modules (`core` incl. `audit.rs`, `auth`, `db-turso`, `events`, `members`).
+- `registry/` — Source of truth for copyable Rust modules (`core` incl. `audit.rs` & `spa.rs`, `auth`, `db-turso`, `events`, `members`).
 - `mstack.json` — Module versions, target paths, and required Cargo dependencies.
-- `services/template/` — Compilable reference service embedding all `registry/` modules plus `scripts/smoke.mjs` (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` must stay green).
-- `services/auth/` — Better Auth server (Node 26 + `node:sqlite`, Magic Link default, `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/agent-auth`).
+- `services/template/` — Compilable reference service embedding all `registry/` modules, `web/` (Vite + Tailwind v4 + `shadcn/ui` `--base ui-sdk` SPA with Dune ESLint guardrails), and `scripts/smoke.mjs`.
+- `services/auth/` — Better Auth server (Node 26 + `node:sqlite`, embedded Vite + `shadcn/ui` SPA in `web/`, Magic Link default, `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/agent-auth`).
 - `infra/` — Uncloud Compose templates, backup scripts, agent-first observability (OpenObserve on Rust + DataFusion with built-in MCP server, Vector, Beszel), provider helpers (`providers/hetzner/`), and Blacksmith CI / CVE radar workflows.
 - `skills/` — Executable agent playbooks:
   - `skills/mstack-init/SKILL.md` — Scaffold a new MCP service.
@@ -31,4 +31,6 @@ This repo is an agent-first kit for building, deploying, and patching single-ten
 
 ```bash
 cd services/template && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cd services/template/web && npm run lint && npm run typecheck && npm run build
+cd services/auth/web && npm run lint && npm run typecheck && npm run build
 ```

@@ -23,7 +23,10 @@ Use this skill when creating a new Rust MCP service based on `mstack`.
 5. Update `SERVICE_NAME` in `src/main.rs`, package name in `Cargo.toml`, and binary name in `Dockerfile`.
 6. Replace the example `notes` table, tools, and `skills/usage/SKILL.md` with the service's real domain.
 7. Keep the service **single-tenant** (`/mcp`, `/health`, one `app.db` file), **zero-PII** (store only `caller.sub`), and start every `#[tool]` handler with `audit::begin(...)` (keep `[lints.clippy]` + `clippy.toml` intact).
-8. Verify before finishing:
+8. For internal UIs, customize `web/` (Vite + React + Tailwind v4 + `shadcn/ui` `--base ui-sdk`, keeping ESLint guardrails banning `useEffect` in UI components and isolating `fetch` in `src/api/`) and serve it directly from the same container via `src/kit/spa.rs`. Remove `web/` if the service is headless MCP-only.
+9. Verify before finishing:
    ```bash
    cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+   # if web/ is present:
+   cd web && npm run lint && npm run typecheck && npm run build
    ```
