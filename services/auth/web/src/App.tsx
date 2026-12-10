@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, Mail, Moon, ShieldCheck, Sun } from "lucide-react";
 
-import { getAuthUiConfig, requestMagicLink, submitConsent } from "@/api/auth";
+import { getAuthUiConfig, requestMagicLink, signInWithSocial, submitConsent } from "@/api/auth";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -30,19 +30,41 @@ function ThemeToggle() {
   );
 }
 
-function SignInView({ brand }: { brand: string }) {
+function MicrosoftMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 21 21" className="h-4 w-4 shrink-0">
+      <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+      <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+    </svg>
+  );
+}
+
+function SignInView({ brand, providers }: { brand: string; providers: string[] }) {
   const [email, setEmail] = useState("");
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [validationError, setValidationError] = useState("");
 
+  const hasMicrosoft = providers.includes("microsoft");
+  const hasMagicLink = providers.includes("magic-link");
+
+  function callbackUrl() {
+    const search = window.location.search;
+    return search.includes("client_id=") ? `/api/auth/oauth2/authorize${search}` : "/";
+  }
+
   const mutation = useMutation({
-    mutationFn: (addr: string) => {
-      const search = window.location.search;
-      const cb = search.includes("client_id=") ? `/api/auth/oauth2/authorize${search}` : "/";
-      return requestMagicLink(addr, cb);
-    },
+    mutationFn: (addr: string) => requestMagicLink(addr, callbackUrl()),
     onSuccess: (_data, addr) => {
       setSentTo(addr);
+    },
+  });
+
+  const ssoMutation = useMutation({
+    mutationFn: () => signInWithSocial("microsoft", callbackUrl()),
+    onSuccess: (redirectUrl) => {
+      window.location.assign(redirectUrl);
     },
   });
 
@@ -58,7 +80,16 @@ function SignInView({ brand }: { brand: string }) {
   }
 
   const errorMessage =
-    validationError || (mutation.error instanceof Error ? mutation.error.message : "");
+    validationError ||
+    (ssoMutation.error instanceof Error ? ssoMutation.error.message : "") ||
+    (mutation.error instanceof Error ? mutation.error.message : "");
+
+  const subtitle =
+    hasMicrosoft && !hasMagicLink
+      ? "Sign in with your organization Microsoft account."
+      : hasMicrosoft
+        ? "Sign in with Microsoft SSO or a one-time email link."
+        : "Enter your email to receive a one-time sign-in link.";
 
   return (
     <div className="flex w-full max-w-[380px] flex-col gap-6">
@@ -67,9 +98,7 @@ function SignInView({ brand }: { brand: string }) {
           <ShieldCheck className="h-5 w-5" />
         </div>
         <h1 className="text-lg font-semibold tracking-tight">Sign in to {brand}</h1>
-        <p className="text-sm text-muted-foreground">
-          Enter your email to receive a one-time sign-in link.
-        </p>
+        <p className="text-sm text-muted-foreground">{subtitle}</p>
       </div>
 
       {sentTo ? (
@@ -96,39 +125,63 @@ function SignInView({ brand }: { brand: string }) {
           </Button>
         </Card>
       ) : (
-        <Card className="p-6">
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                autoFocus
-                required
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-            {errorMessage && (
-              <div
-                role="alert"
-                className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-              >
-                {errorMessage}
-              </div>
-            )}
-            <Button type="submit" disabled={mutation.isPending} className="w-full">
-              {mutation.isPending ? "Sending link…" : "Continue with email"}
+        <Card className="flex flex-col gap-4 p-6">
+          {hasMicrosoft && (
+            <Button
+              type="button"
+              variant={hasMagicLink ? "outline" : "default"}
+              disabled={ssoMutation.isPending}
+              onClick={() => ssoMutation.mutate()}
+              className="w-full"
+            >
+              <MicrosoftMark />
+              {ssoMutation.isPending ? "Redirecting to Microsoft…" : "Continue with Microsoft"}
             </Button>
-          </form>
+          )}
+
+          {hasMicrosoft && hasMagicLink && (
+            <div className="relative flex items-center justify-center">
+              <span className="w-full border-t" />
+              <span className="bg-card px-2 text-xs text-muted-foreground">or</span>
+              <span className="w-full border-t" />
+            </div>
+          )}
+
+          {hasMagicLink && (
+            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="email">Email</Label>
+                <Input
+                  id="email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  autoFocus={!hasMicrosoft}
+                  required
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
+              <Button type="submit" disabled={mutation.isPending} className="w-full">
+                {mutation.isPending ? "Sending link…" : "Continue with email"}
+              </Button>
+            </form>
+          )}
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              {errorMessage}
+            </div>
+          )}
         </Card>
       )}
 
       <p className="text-center text-xs text-muted-foreground">
-        Passwordless sign-in · Zero-PII tokens for connected services
+        Zero-PII OAuth 2.1 tokens · Connected services only receive your anonymous ID
       </p>
     </div>
   );
@@ -248,12 +301,17 @@ export function App() {
   });
 
   const brand = config.data?.brand ?? "mstack";
+  const providers = config.data?.providers ?? ["magic-link"];
   const path = window.location.pathname;
 
   return (
     <main className="relative flex min-h-svh flex-col items-center justify-center p-6">
       <ThemeToggle />
-      {path === "/consent" ? <ConsentView brand={brand} /> : <SignInView brand={brand} />}
+      {path === "/consent" ? (
+        <ConsentView brand={brand} />
+      ) : (
+        <SignInView brand={brand} providers={providers} />
+      )}
     </main>
   );
 }

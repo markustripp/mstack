@@ -359,6 +359,12 @@ async fn main() -> Result<()> {
         );
         app = app.merge(spa::auth_router(spa_auth));
     }
+    let theme_css = std::env::var("MSTACK_THEME_CSS")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    app = app.merge(spa::theme_router(theme_css));
     if let Some(spa_routes) = spa::router_if_present(&web_dir) {
         tracing::info!(dir = %web_dir.display(), "serving embedded Vite SPA");
         app = app.merge(spa_routes);

@@ -1,4 +1,4 @@
-// Magic-Link-Only Better Auth server with MCP OAuth 2.1, CIMD, and Agent Auth.
+// Better Auth server with MCP OAuth 2.1, CIMD, Agent Auth, Magic Link, and optional Microsoft Entra ID SSO.
 // Uses Node 26 built-in node:sqlite and Resend HTTP API. Handles SIGTERM cleanly.
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -19,6 +19,7 @@ const authUrl = (process.env.AUTH_URL ?? "http://localhost:3081").replace(/\/$/,
 const brand = process.env.AUTH_BRAND ?? "Headcode";
 const dbPath = process.env.AUTH_DB_PATH ?? "./data/auth.db";
 const webDir = resolve(process.env.AUTH_WEB_DIR ?? "./web/dist");
+const themeCssPath = (process.env.AUTH_THEME_CSS ?? "").trim();
 const resources = (process.env.MCP_RESOURCES ?? "http://localhost:3080/mcp")
   .split(",")
   .map((s) => s.trim())
@@ -28,6 +29,24 @@ const port = Number(process.env.PORT ?? 3081);
 const hubUrl = (process.env.MSTACK_HUB_URL ?? "").replace(/\/$/, "");
 const hubSecret = process.env.MSTACK_HUB_SECRET ?? "";
 const issuerUrl = `${authUrl}/api/auth`;
+
+const microsoftClientId = (process.env.MICROSOFT_CLIENT_ID ?? "").trim();
+const microsoftClientSecret = (process.env.MICROSOFT_CLIENT_SECRET ?? "").trim();
+const microsoftTenantId = (process.env.MICROSOFT_TENANT_ID ?? "common").trim() || "common";
+const microsoftPrompt = (process.env.MICROSOFT_PROMPT ?? "select_account").trim() || "select_account";
+const microsoftEnabled = Boolean(microsoftClientId && microsoftClientSecret);
+const disableMagicLink = /^(1|true|yes)$/i.test((process.env.AUTH_DISABLE_MAGIC_LINK ?? "").trim());
+// Fail-safe: never disable magic-link if no enterprise SSO provider is configured.
+const magicLinkEnabled = !disableMagicLink || !microsoftEnabled;
+const authProviders = [
+  ...(microsoftEnabled ? ["microsoft"] : []),
+  ...(magicLinkEnabled ? ["magic-link"] : []),
+];
+const authMode = microsoftEnabled
+  ? magicLinkEnabled
+    ? "entra+magic-link"
+    : "entra-only"
+  : "magic-link-only";
 
 mkdirSync(dirname(dbPath), { recursive: true });
 const db = new DatabaseSync(dbPath);
@@ -107,17 +126,33 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   database: db,
   disabledPaths: ["/token"],
+  ...(microsoftEnabled
+    ? {
+        socialProviders: {
+          microsoft: {
+            clientId: microsoftClientId,
+            clientSecret: microsoftClientSecret,
+            tenantId: microsoftTenantId,
+            prompt: microsoftPrompt,
+          },
+        },
+      }
+    : {}),
   plugins: [
-    magicLink({
-      expiresIn: 600,
-      sendMagicLink: async ({ email, url }) => {
-        await sendEmail({
-          to: email,
-          subject: "Your magic sign-in link",
-          text: `Sign in:\n\n${url}\n\nThis link expires in 10 minutes.`,
-        });
-      },
-    }),
+    ...(magicLinkEnabled
+      ? [
+          magicLink({
+            expiresIn: 600,
+            sendMagicLink: async ({ email, url }) => {
+              await sendEmail({
+                to: email,
+                subject: "Your magic sign-in link",
+                text: `Sign in:\n\n${url}\n\nThis link expires in 10 minutes.`,
+              });
+            },
+          }),
+        ]
+      : []),
     jwt({ disableSettingJwtHeader: true }),
     mcp({
       loginPage: "/sign-in",
@@ -223,7 +258,7 @@ const server = createServer(async (req, res) => {
 
   if (url.pathname === "/health") {
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, mode: "magic-link-only" }));
+    res.end(JSON.stringify({ ok: true, mode: authMode, providers: authProviders }));
     return;
   }
 
@@ -232,7 +267,21 @@ const server = createServer(async (req, res) => {
       "content-type": "application/json",
       "cache-control": "no-store",
     });
-    res.end(JSON.stringify({ brand, providers: ["magic-link"] }));
+    res.end(JSON.stringify({ brand, providers: authProviders }));
+    return;
+  }
+
+  if (url.pathname === "/theme.css") {
+    const css =
+      themeCssPath && existsSync(themeCssPath) && statSync(themeCssPath).isFile()
+        ? readFileSync(themeCssPath)
+        : "/* default theme */\n";
+    res.writeHead(200, {
+      "content-type": "text/css; charset=utf-8",
+      "cache-control": "no-cache",
+      "x-content-type-options": "nosniff",
+    });
+    res.end(css);
     return;
   }
 

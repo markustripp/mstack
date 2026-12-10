@@ -21,6 +21,19 @@ export async function requestMagicLink(email: string, callbackURL: string): Prom
   }
 }
 
+export async function signInWithSocial(provider: "microsoft", callbackURL: string): Promise<string> {
+  const res = await fetch("/api/auth/sign-in/social", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ provider, callbackURL, disableRedirect: true }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { url?: string; message?: string };
+  if (!res.ok || !data.url) {
+    throw new Error(data.message ?? "Could not start SSO sign-in. Please try again.");
+  }
+  return data.url;
+}
+
 export async function submitConsent(accept: boolean, oauthQuery: string): Promise<string> {
   const res = await fetch("/api/auth/oauth2/consent", {
     method: "POST",
