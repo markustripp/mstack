@@ -2,7 +2,17 @@
 // Uses Node 26 built-in node:sqlite and Resend HTTP API. Handles SIGTERM cleanly.
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -193,6 +203,121 @@ await syncHubResources();
 const hubSyncTimer = hubUrl && hubSecret ? setInterval(syncHubResources, 30_000) : null;
 hubSyncTimer?.unref?.();
 
+// Built-in automatic online VACUUM INTO backup worker for auth.db.
+// Matches Rust mstack services (MSTACK_BACKUP_INTERVAL_MINS, MSTACK_BACKUP_DIR, MSTACK_BACKUP_KEEP).
+let shuttingDown = false;
+let backupStartTimer = null;
+let backupIntervalTimer = null;
+
+function parseBackupIntervalMins(raw) {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return 360;
+  if (/^(0|off|false|disabled)$/i.test(trimmed)) return 0;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  console.warn(
+    JSON.stringify({
+      level: "warn",
+      msg: "invalid-backup-interval-using-default",
+      value: trimmed,
+      defaultMins: 360,
+    }),
+  );
+  return 360;
+}
+
+function runAuthBackupOnce(backupDir, keep) {
+  if (shuttingDown) return;
+  mkdirSync(backupDir, { recursive: true });
+  const ts = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const dest = join(backupDir, `auth-${ts}.db`);
+  const tmp = join(backupDir, `.auth-${ts}.${process.pid}.tmp`);
+  rmSync(tmp, { force: true });
+  try {
+    db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    const sizeBytes = statSync(tmp).size;
+    renameSync(tmp, dest);
+
+    const latestPath = join(backupDir, "auth-latest.db");
+    const latestTmp = join(backupDir, `.auth-latest.${process.pid}.tmp`);
+    rmSync(latestTmp, { force: true });
+    try {
+      linkSync(dest, latestTmp);
+    } catch {
+      copyFileSync(dest, latestTmp);
+    }
+    renameSync(latestTmp, latestPath);
+
+    const snapshots = readdirSync(backupDir)
+      .filter(
+        (name) =>
+          !name.startsWith(".") &&
+          name !== "auth-latest.db" &&
+          name.startsWith("auth-") &&
+          name.endsWith(".db"),
+      )
+      .sort();
+    let pruned = 0;
+    const excess = Math.max(0, snapshots.length - keep);
+    for (const old of snapshots.slice(0, excess)) {
+      try {
+        rmSync(join(backupDir, old), { force: true });
+        pruned++;
+      } catch {
+        // ignore best-effort prune error
+      }
+    }
+    console.log(
+      JSON.stringify({
+        level: "info",
+        msg: "backup-completed",
+        path: dest,
+        latest: latestPath,
+        sizeBytes,
+        pruned,
+      }),
+    );
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    console.warn(JSON.stringify({ level: "warn", msg: "backup-failed", err: String(err) }));
+  }
+}
+
+const backupIntervalMins = parseBackupIntervalMins(process.env.MSTACK_BACKUP_INTERVAL_MINS);
+if (backupIntervalMins > 0) {
+  const backupDir = (process.env.MSTACK_BACKUP_DIR ?? "").trim() || join(dirname(dbPath), "backups");
+  const parsedKeep = Number.parseInt((process.env.MSTACK_BACKUP_KEEP ?? "").trim(), 10);
+  const backupKeep = Number.isFinite(parsedKeep) && parsedKeep > 0 ? parsedKeep : 48;
+  const intervalMs = backupIntervalMins * 60_000;
+  const latestPath = join(backupDir, "auth-latest.db");
+  let initialDelayMs = 5_000;
+  if (existsSync(latestPath)) {
+    try {
+      const ageMs = Date.now() - statSync(latestPath).mtimeMs;
+      if (ageMs >= 0 && ageMs < intervalMs) {
+        initialDelayMs = Math.max(5_000, intervalMs - ageMs);
+      }
+    } catch {
+      // keep 5s initial delay
+    }
+  }
+  console.log(
+    JSON.stringify({
+      level: "info",
+      msg: "backup-worker-enabled",
+      dir: backupDir,
+      intervalMins: backupIntervalMins,
+      keep: backupKeep,
+    }),
+  );
+  backupStartTimer = setTimeout(() => {
+    runAuthBackupOnce(backupDir, backupKeep);
+    backupIntervalTimer = setInterval(() => runAuthBackupOnce(backupDir, backupKeep), intervalMs);
+    backupIntervalTimer.unref?.();
+  }, initialDelayMs);
+  backupStartTimer.unref?.();
+}
+
 const authHandler = toNodeHandler(auth);
 
 const MIME = {
@@ -320,6 +445,10 @@ server.listen(port, "0.0.0.0", () => {
 });
 
 const shutdown = (signal) => {
+  shuttingDown = true;
+  if (hubSyncTimer) clearInterval(hubSyncTimer);
+  if (backupStartTimer) clearTimeout(backupStartTimer);
+  if (backupIntervalTimer) clearInterval(backupIntervalTimer);
   console.log(JSON.stringify({ level: "info", msg: "shutting down", signal }));
   server.close(() => {
     db.close();
