@@ -37,7 +37,15 @@ export async function getAccessToken(forceRefresh = false): Promise<string | nul
 
 export async function logout(): Promise<void> {
   cachedToken = null;
-  await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+  const res = await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+  try {
+    const data = (await res.json()) as { logout_url?: string };
+    if (data?.logout_url) {
+      window.location.assign(data.logout_url);
+    }
+  } catch {
+    // local cookies already cleared
+  }
 }
 
 export async function getHealth(): Promise<{ ok: boolean; host: string }> {

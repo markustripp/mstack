@@ -378,12 +378,112 @@ function serveAuthSpa(pathname, res) {
   res.end(readFileSync(indexPath));
 }
 
+function allowedLogoutOrigins() {
+  const origins = new Set();
+  const addUrl = (raw) => {
+    if (!raw || typeof raw !== "string") return;
+    try {
+      const u = new URL(raw.trim());
+      if (u.protocol === "http:" || u.protocol === "https:") {
+        origins.add(u.origin);
+      }
+    } catch {
+      // ignore invalid URLs
+    }
+  };
+  addUrl(authUrl);
+  addUrl(hubUrl);
+  for (const r of resources) addUrl(r);
+
+  // Also allow origins of dynamically registered OAuth clients (e.g. Hub & SPA apps).
+  for (const [table, col] of [
+    ["oauthClient", "redirectUris"],
+    ["oauthApplication", "redirectURLs"],
+    ["oauthApplication", "redirectUrls"],
+  ]) {
+    try {
+      const rows = db.prepare(`SELECT ${col} AS urls FROM ${table}`).all();
+      for (const row of rows) {
+        const raw = row?.urls;
+        if (!raw || typeof raw !== "string") continue;
+        if (raw.trim().startsWith("[")) {
+          try {
+            const arr = JSON.parse(raw);
+            if (Array.isArray(arr)) arr.forEach(addUrl);
+          } catch {
+            // ignore malformed JSON
+          }
+        } else {
+          raw.split(",").forEach(addUrl);
+        }
+      }
+    } catch {
+      // table/column may not exist in this schema version
+    }
+  }
+  return origins;
+}
+
+function safeLogoutRedirect(raw) {
+  const fallback = `${authUrl}/sign-in`;
+  if (!raw || typeof raw !== "string") return fallback;
+  try {
+    const parsed = new URL(raw);
+    if (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      allowedLogoutOrigins().has(parsed.origin)
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    // invalid redirect URL
+  }
+  return fallback;
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", authUrl);
 
   if (url.pathname === "/health") {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ ok: true, mode: authMode, providers: authProviders }));
+    return;
+  }
+
+  if (url.pathname === "/logout" && (req.method === "GET" || req.method === "POST")) {
+    const target = safeLogoutRedirect(url.searchParams.get("redirect"));
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (typeof v === "string") headers.set(k, v);
+      else if (Array.isArray(v)) headers.set(k, v.join(", "));
+    }
+    // Ensure Better Auth origin check passes for same-host browser logout navigations.
+    headers.set("origin", new URL(authUrl).origin);
+
+    let setCookies = [];
+    try {
+      const signOutRes = await auth.api.signOut({ headers, asResponse: true });
+      if (signOutRes?.headers) {
+        if (typeof signOutRes.headers.getSetCookie === "function") {
+          setCookies = signOutRes.headers.getSetCookie();
+        } else {
+          const single = signOutRes.headers.get("set-cookie");
+          if (single) setCookies = [single];
+        }
+      }
+    } catch (err) {
+      console.warn(JSON.stringify({ level: "warn", msg: "logout-signout-failed", err: String(err) }));
+    }
+
+    const outHeaders = {
+      location: target,
+      "cache-control": "no-store",
+    };
+    if (setCookies.length > 0) {
+      outHeaders["set-cookie"] = setCookies;
+    }
+    res.writeHead(302, outHeaders);
+    res.end();
     return;
   }
 

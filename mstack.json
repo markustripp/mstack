@@ -4,7 +4,7 @@
   "repository": "markustripp/mstack",
   "modules": {
     "core": {
-      "version": "0.3.1",
+      "version": "0.3.2",
       "description": "Axum + rmcp 3.11 bootstrap (stateless or stateful sessions), zero-PII structured tool audit log with explicit role guards, static Vite SPA hosting with same-origin OAuth 2.1 PKCE routes and optional runtime /theme.css override, MCP skills-fs helper, local file storage, JSON tracing, HTTP timeouts, SIGTERM graceful shutdown.",
       "files": [
         { "from": "registry/core/audit.rs", "to": "src/kit/audit.rs" },
