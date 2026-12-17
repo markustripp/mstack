@@ -38,6 +38,10 @@ const emailFrom = process.env.EMAIL_FROM ?? "mstack <no-reply@example.com>";
 const port = Number(process.env.PORT ?? 3081);
 const hubUrl = (process.env.MSTACK_HUB_URL ?? "").replace(/\/$/, "");
 const hubSecret = process.env.MSTACK_HUB_SECRET ?? "";
+// Standalone quickstart only. A failed Hub lookup must never grant a role.
+const localDemo =
+  process.env.MSTACK_LOCAL_DEMO === "true" && !hubUrl && !hubSecret &&
+  ["localhost", "127.0.0.1", "[::1]"].includes(new URL(authUrl).hostname);
 const issuerUrl = `${authUrl}/api/auth`;
 
 const microsoftClientId = (process.env.MICROSOFT_CLIENT_ID ?? "").trim();
@@ -175,8 +179,9 @@ export const auth = betterAuth({
       allowUnauthenticatedClientRegistration: true,
       clientRegistrationDefaultApplicationType: "infer",
       customAccessTokenClaims: async ({ user, resources: tokenResources }) => {
-        const target = Array.isArray(tokenResources) ? tokenResources[0] : undefined;
-        if (!user?.id || !target) return {};
+        if (!user?.id || !Array.isArray(tokenResources) || tokenResources.length !== 1) return {};
+        const [target] = tokenResources;
+        if (localDemo && target === resources[0]) return { role: "admin" };
         const role = await fetchHubRole(user.id, target);
         return role ? { role } : {};
       },
@@ -249,13 +254,7 @@ function runAuthBackupOnce(backupDir, keep) {
     renameSync(latestTmp, latestPath);
 
     const snapshots = readdirSync(backupDir)
-      .filter(
-        (name) =>
-          !name.startsWith(".") &&
-          name !== "auth-latest.db" &&
-          name.startsWith("auth-") &&
-          name.endsWith(".db"),
-      )
+      .filter((name) => /^auth-\d{8}T\d{6}Z\.db$/.test(name))
       .sort();
     let pruned = 0;
     const excess = Math.max(0, snapshots.length - keep);

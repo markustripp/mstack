@@ -173,6 +173,7 @@ impl Service {
         Extension(parts): Extension<Parts>,
     ) -> Result<Json<Notes>, ErrorData> {
         let (_caller, call) = audit::begin(SERVICE_NAME, "notes_list", AccessKind::Read, &parts)?;
+        call.require_role(&["viewer", "editor", "admin"])?;
         call.run(async {
             let conn = self.db.connect().map_err(mcp::internal)?;
             let mut rows = conn
@@ -207,6 +208,7 @@ impl Service {
         Parameters(params): Parameters<CreateNoteParams>,
     ) -> Result<Json<CreatedNote>, ErrorData> {
         let (caller, call) = audit::begin(SERVICE_NAME, "note_create", AccessKind::Write, &parts)?;
+        call.require_role(&["editor", "admin"])?;
         let id = Uuid::new_v4().to_string();
         let mut call = call.with_args(&params);
         call.set_target(&id);
@@ -264,8 +266,7 @@ impl Service {
     ) -> Result<Json<BackupResult>, ErrorData> {
         let (_caller, call) =
             audit::begin(SERVICE_NAME, "backup_snapshot", AccessKind::Admin, &parts)?;
-        // When paired with mstack-hub signed role claims, enforce explicit role guards:
-        // call.require_role(&["admin"])?;
+        call.require_role(&["admin"])?;
         call.run(async {
             let ts = Utc::now().format("%Y%m%dT%H%M%SZ");
             let dest = self.data_dir.join("backups").join(format!("snap-{ts}.db"));
@@ -375,4 +376,60 @@ async fn main() -> Result<()> {
     }
 
     mcp::serve(&host, &port, app).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn tools_enforce_signed_roles_before_accessing_data() -> Result<()> {
+        let data_dir = std::env::temp_dir().join(format!("roles-{}", Uuid::new_v4()));
+        let service = Service {
+            db: Db::open(&data_dir.join("app.db").to_string_lossy()).await?,
+            source: "local".into(),
+            data_dir: data_dir.clone(),
+            skills: None,
+        };
+        service.db.migrate(MIGRATIONS).await?;
+        for (role, read, write, backup) in [
+            (None, false, false, false),
+            (Some("other"), false, false, false),
+            (Some("viewer"), true, false, false),
+            (Some("editor"), true, true, false),
+            (Some("admin"), true, true, true),
+        ] {
+            let (mut parts, _) = http::Request::new(()).into_parts();
+            parts.extensions.insert(kit::auth::Caller {
+                iss: "local".into(),
+                sub: "test".into(),
+                role: role.map(str::to_owned),
+                client_id: None,
+            });
+            assert_eq!(
+                service.notes_list(Extension(parts.clone())).await.is_ok(),
+                read
+            );
+            let note = Parameters(CreateNoteParams {
+                title: "test".into(),
+                body: String::new(),
+            });
+            assert_eq!(
+                service
+                    .note_create(Extension(parts.clone()), note)
+                    .await
+                    .is_ok(),
+                write
+            );
+            assert_eq!(
+                service
+                    .backup_snapshot(Extension(parts.clone()))
+                    .await
+                    .is_ok(),
+                backup
+            );
+        }
+        std::fs::remove_dir_all(data_dir)?;
+        Ok(())
+    }
 }

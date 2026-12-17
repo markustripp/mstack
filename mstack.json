@@ -41,7 +41,7 @@
       ]
     },
     "db-turso": {
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Native Turso Rust embedded DB with MVCC (BEGIN CONCURRENT), user_version migrations, atomic VACUUM INTO online backups, and a built-in periodic backup worker.",
       "files": [
         { "from": "registry/db-turso/db.rs", "to": "src/kit/db.rs" }

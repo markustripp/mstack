@@ -8,6 +8,7 @@
 //   node services/template/scripts/smoke.mjs [mcp-url]
 //
 // Env:
+//   SMOKE_EXPECT_ROLE  admin (default), editor, viewer, or none
 //   SMOKE_EMAIL      Email used for dev magic-link sign-in (default: dev@mstack.local)
 //   SMOKE_AUTH_LOG   Path to auth stdout log file (optional; falls back to `docker compose logs auth`)
 import { execFileSync } from "node:child_process";
@@ -266,24 +267,33 @@ check(
   `skills (${skills.result?.skills?.length ?? 0})`,
 );
 
+const role = process.env.SMOKE_EXPECT_ROLE ?? "admin";
+check(["none", "viewer", "editor", "admin"].includes(role) && (claims.role ?? "none") === role, "expected role: " + role);
+const denied = async (name, args = {}) => {
+  const res = await rpc("tools/call", { name, arguments: args });
+  check(JSON.stringify(res.error ?? res.result?.content ?? "").includes("insufficient role"), name + " denied");
+};
 const stamp = new Date().toISOString();
-const created = await call("note_create", {
-  title: `Quickstart ${stamp}`,
-  body: "Created via OAuth 2.1 MCP smoke test.",
-});
-check(created.note?.id && created.event_id, `note_create id=${created.note.id}`);
-
-const listed = await call("notes_list");
-check(
-  listed.notes?.some((n) => n.id === created.note.id),
-  `notes_list returned ${listed.notes.length} note(s)`,
-);
-
-const backup = await call("backup_snapshot");
-check(
-  backup.size_bytes > 0 && backup.path,
-  `online VACUUM INTO backup (${backup.size_bytes} bytes)`,
-);
+const args = { title: "Quickstart " + stamp, body: "Created via OAuth 2.1 MCP smoke test." };
+let created;
+if (role === "admin" || role === "editor") {
+  created = await call("note_create", args);
+  check(created.note?.id && created.event_id, "note created");
+} else {
+  await denied("note_create", args);
+}
+if (role === "none") {
+  await denied("notes_list");
+} else {
+  const listed = await call("notes_list");
+  check(Array.isArray(listed.notes) && (!created || listed.notes.some((n) => n.id === created.note.id)), "notes listed");
+}
+if (role === "admin") {
+  const backup = await call("backup_snapshot");
+  check(backup.size_bytes > 0 && backup.path, "online VACUUM INTO backup");
+} else {
+  await denied("backup_snapshot");
+}
 
 console.log("\ntimings (ms):", timings);
 console.log(`trace_id: ${traceId}`);

@@ -9,10 +9,11 @@ services:
   auth:
     build: ./services/auth
     ports:
-      - "3081:3081"
+      - "127.0.0.1:3081:3081"
     environment:
       PORT: "3081"
       AUTH_URL: "http://localhost:3081"
+      MSTACK_LOCAL_DEMO: "true" # Local Auth signs an admin role for the demo service only.
       AUTH_BRAND: "mstack local"
       AUTH_DB_PATH: "/data/auth.db"
       MCP_RESOURCES: "http://localhost:3080/mcp"
@@ -31,7 +32,7 @@ services:
       auth:
         condition: service_healthy
     ports:
-      - "3080:3080"
+      - "127.0.0.1:3080:3080"
     environment:
       HOST: "0.0.0.0"
       PORT: "3080"
