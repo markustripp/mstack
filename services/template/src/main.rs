@@ -101,7 +101,9 @@ impl ServerHandler for Service {
         };
         ServerConfig::new(caps)
             .with_server_info(Implementation::new(SERVICE_NAME, env!("CARGO_PKG_VERSION")))
-            .with_instructions("Single-tenant mstack MCP service backed by embedded Turso.")
+            .with_instructions(
+                "List shared notes and create new ones. Admins can back up the notes database.",
+            )
     }
 
     async fn list_skills(
@@ -165,7 +167,7 @@ impl ServerHandler for Service {
 #[tool_router]
 impl Service {
     #[tool(
-        description = "List all notes stored in the embedded Turso database.",
+        description = "List all shared notes.",
         annotations(read_only_hint = true)
     )]
     async fn notes_list(
@@ -199,7 +201,7 @@ impl Service {
     }
 
     #[tool(
-        description = "Create a note and emit a signed pub/sub event (service.note.created).",
+        description = "Create a shared note and queue a service.note.created event.",
         annotations(destructive_hint = false)
     )]
     async fn note_create(

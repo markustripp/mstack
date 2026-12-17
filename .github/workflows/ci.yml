@@ -32,6 +32,7 @@ jobs:
           node-version: "26"
       - run: |
           node --check services/auth/server.mjs
+          node --test services/auth/hub-resources.test.mjs
           node --check services/template/scripts/smoke.mjs
 
       - name: Check template Vite SPA (lint, typecheck, build)

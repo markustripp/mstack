@@ -1,6 +1,12 @@
 # mstack
 
-Build a Rust MCP service with its own database, tools and optional web UI. Start with the [notes service](services/template). Copy the modules you need from the [registry](registry) into your project. The [manifest](mstack.json) tracks module versions for later updates.
+Build independent Rust MCP services. Start with the [notes service](services/template). Copy the [modules](registry) you need, own the code and track updates in [mstack.json](mstack.json).
+
+## Design
+
+- **Standards first.** Use MCP, the Rust SDK (`rmcp`) and native client features. Add custom code only for a proven gap.
+- **One service, one data volume.** Rust serves the tools and optional Vite UI. Embedded Turso keeps the same app runnable locally and on Uncloud.
+- **Keep work close to its data.** The service runs local jobs. The calling agent coordinates work across services. Measure before adding infrastructure.
 
 ## Run the demo
 
@@ -30,6 +36,8 @@ Better Auth handles sign-in and stores account data. The Rust service verifies t
 The local demo issues `admin` for the first resource in `MCP_RESOURCES` only when Auth uses a loopback URL and both Hub settings are empty. Leave demo mode off on servers. To test another role, set `SMOKE_EXPECT_ROLE` to `viewer`, `editor` or `none`. This changes the test expectation only.
 
 For [mstack Hub](https://github.com/markustripp/mstack-hub), configure `MSTACK_HUB_URL` and `MSTACK_HUB_SECRET` on Auth. Use the same secret on the Hub. Include the Hub MCP endpoint in `MCP_RESOURCES`. Set `AUTH_ISSUERS` on each Rust service. Auth asks the Hub for registered resources and the user's role when it issues a token. A failed lookup grants no role. An app can also enforce its own membership rules, as [Headcode CMS](https://github.com/headcodecms/headcodecms) does.
+
+Auth syncs the Hub’s live resources every 30 seconds. When a resource disappears from a valid response, Auth disables its Hub-managed registration. It restores that registration when the service returns. Entries in `MCP_RESOURCES` stay configured. Review older, unmarked registrations manually. Existing access tokens can remain valid until expiry.
 
 ## Components and operation
 

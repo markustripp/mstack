@@ -9,7 +9,7 @@ FROM node:26-slim
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm install --omit=dev --no-audit --no-fund
-COPY server.mjs ./
+COPY server.mjs hub-resources.mjs ./
 COPY --from=web /web/dist /app/web
 RUN mkdir -p /data && chown -R node:node /app /data
 USER node

@@ -1,7 +1,6 @@
 // Better Auth server with MCP OAuth 2.1, CIMD, Agent Auth, Magic Link, and optional Microsoft Entra ID SSO.
 // Uses Node 26 built-in node:sqlite and Resend HTTP API. Handles SIGTERM cleanly.
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -24,16 +23,18 @@ import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { toNodeHandler } from "better-auth/node";
 import { jwt, magicLink } from "better-auth/plugins";
+import { syncResources } from "./hub-resources.mjs";
 
 const authUrl = (process.env.AUTH_URL ?? "http://localhost:3081").replace(/\/$/, "");
 const brand = process.env.AUTH_BRAND ?? "Headcode";
 const dbPath = process.env.AUTH_DB_PATH ?? "./data/auth.db";
 const webDir = resolve(process.env.AUTH_WEB_DIR ?? "./web/dist");
 const themeCssPath = (process.env.AUTH_THEME_CSS ?? "").trim();
-const resources = (process.env.MCP_RESOURCES ?? "http://localhost:3080/mcp")
+const configured = (process.env.MCP_RESOURCES ?? "http://localhost:3080/mcp")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
+const resources = [...configured];
 const emailFrom = process.env.EMAIL_FROM ?? "mstack <no-reply@example.com>";
 const port = Number(process.env.PORT ?? 3081);
 const hubUrl = (process.env.MSTACK_HUB_URL ?? "").replace(/\/$/, "");
@@ -92,27 +93,9 @@ async function syncHubResources() {
     });
     if (!res.ok) return;
     const data = await res.json();
-    const list = Array.isArray(data?.resources) ? data.resources : [];
-    const now = new Date().toISOString();
-    const stmt = db.prepare(
-      `INSERT OR IGNORE INTO oauthResource
-       (id, identifier, name, dpopBoundAccessTokensRequired, disabled, policyVersion, createdAt, updatedAt)
-       VALUES (?, ?, ?, 0, 0, 1, ?, ?)`,
-    );
-    let added = 0;
-    for (const item of list) {
-      const identifier = typeof item === "string" ? item : item?.resource;
-      const name = typeof item === "string" ? item : item?.name || identifier;
-      if (!identifier || typeof identifier !== "string") continue;
-      if (!resources.includes(identifier)) {
-        resources.push(identifier);
-        added++;
-      }
-      stmt.run(randomUUID(), identifier, name, now, now);
-    }
-    if (added > 0) {
-      console.log(JSON.stringify({ level: "info", msg: "synced-hub-resources", added, total: resources.length }));
-    }
+    const next = syncResources(db, configured, data?.resources);
+    // Keep the array shared with Better Auth's client registration options.
+    resources.splice(0, resources.length, ...next);
   } catch (err) {
     console.warn(JSON.stringify({ level: "warn", msg: "hub-resources-sync-failed", err: String(err) }));
   }
