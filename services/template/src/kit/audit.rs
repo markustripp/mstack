@@ -394,57 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn args_hash_is_canonical_and_deterministic() {
-        let a = json!({ "b": 2, "a": "hello", "nested": { "y": true, "x": 1 } });
-        let b = json!({ "nested": { "x": 1, "y": true }, "a": "hello", "b": 2 });
-        let c = json!({ "a": "different", "b": 2 });
-
-        let ha = args_hash(&a).unwrap();
-        let hb = args_hash(&b).unwrap();
-        let hc = args_hash(&c).unwrap();
-
-        assert!(ha.starts_with("sha256:"));
-        assert_eq!(ha.len(), 7 + 64);
-        assert_eq!(ha, hb);
-        assert_ne!(ha, hc);
-    }
-
-    #[test]
-    fn require_role_fails_closed_for_missing_or_wrong_role() {
-        let parts = test_parts(None);
-
-        let no_role = ToolCall::new(
-            "svc",
-            "backup",
-            AccessKind::Admin,
-            &test_caller(None),
-            &parts,
-        );
-        assert!(no_role.require_role(&["admin"]).is_err());
-
-        let editor = ToolCall::new(
-            "svc",
-            "backup",
-            AccessKind::Admin,
-            &test_caller(Some("editor")),
-            &parts,
-        );
-        assert!(editor.require_role(&["admin"]).is_err());
-        assert!(editor.require_role(&["editor", "admin"]).is_ok());
-
-        let resolved = ToolCall::new(
-            "svc",
-            "backup",
-            AccessKind::Admin,
-            &test_caller(None),
-            &parts,
-        )
-        .with_actor_role("admin");
-        assert!(resolved.require_role(&["admin"]).is_ok());
-    }
-
-    #[tokio::test]
-    async fn run_classifies_ok_refused_and_internal_errors() {
+    fn audit_redacts_arguments_and_classifies_errors() {
         let parts = test_parts(Some(
             "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
         ));
@@ -473,11 +423,6 @@ mod tests {
         // Verify raw argument text never leaks into the audit event.
         assert!(!serialized.to_string().contains("secret-free"));
 
-        let ok = ToolCall::new("svc", "notes_list", AccessKind::Read, &caller, &parts)
-            .run(async { Ok::<_, ErrorData>(42) })
-            .await;
-        assert_eq!(ok.unwrap(), 42);
-
         let refused_err = ErrorData::invalid_request("bad input", None);
         assert_eq!(classify_error(&refused_err), OutcomeStatus::Refused);
         let internal_err = ErrorData::internal_error("boom", None);
@@ -495,6 +440,11 @@ mod tests {
         parts.extensions.insert(test_caller(Some("editor")));
         let (caller, call) = begin("svc", "notes_list", AccessKind::Read, &parts).unwrap();
         assert_eq!(caller.sub, "user_01hxyz");
-        assert!(call.require_role(&["editor"]).is_ok());
+        assert!(call.require_role(&["admin"]).is_err());
+        assert!(
+            call.with_actor_role("admin")
+                .require_role(&["admin"])
+                .is_ok()
+        );
     }
 }

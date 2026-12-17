@@ -76,6 +76,14 @@ if (spaRes.status === 200) {
     spaRes.headers.get("content-type")?.includes("text/html") && html.includes('<div id="root">'),
     "GET / serves embedded Vite SPA",
   );
+  const asset = html.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+  check(
+    asset && (await fetch(origin + asset)).headers.get("cache-control")?.includes("immutable"),
+    "built JS is immutable",
+  );
+  check((await fetch(origin + "/notes/1")).status === 200, "SPA deep link");
+  check((await fetch(origin + "/api/unknown")).status === 404, "missing API route bypasses SPA");
+  check((await fetch(origin + "/assets/missing.js")).status === 404, "missing assets return 404");
 }
 
 // 2. Unauthenticated 401 with RFC 9728 resource metadata.

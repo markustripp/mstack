@@ -17,14 +17,11 @@ jobs:
 
       - name: Check registry/ matches services/template/src/kit/
         run: |
-          diff -u registry/core/audit.rs services/template/src/kit/audit.rs
-          diff -u registry/core/mcp.rs services/template/src/kit/mcp.rs
-          diff -u registry/core/skills.rs services/template/src/kit/skills.rs
-          diff -u registry/core/spa.rs services/template/src/kit/spa.rs
-          diff -u registry/core/storage.rs services/template/src/kit/storage.rs
-          diff -u registry/auth/auth.rs services/template/src/kit/auth.rs
-          diff -u registry/db-turso/db.rs services/template/src/kit/db.rs
-          diff -u registry/events/events.rs services/template/src/kit/events.rs
+          # The template keeps private Rust tests at the end of each copied module.
+          for src in registry/{core,auth,db-turso,events}/*.rs; do
+            file="services/template/src/kit/${src##*/}"
+            diff -uB "$src" <(sed '/^#\[cfg(test)\]$/,$d' "$file")
+          done
 
       - name: Check JS syntax (auth + smoke)
         uses: actions/setup-node@v4
@@ -57,6 +54,22 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+
+      - name: Exercise sign-in, permissions, notes and backup over MCP
+        run: |
+          npm ci --prefix services/auth --no-audit --no-fund
+          cargo build --locked --manifest-path services/template/Cargo.toml
+          export SMOKE_AUTH_LOG="$RUNNER_TEMP/auth.log" MSTACK_LOCAL_DEMO=true
+          export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
+          (cd services/auth && exec node server.mjs) >"$SMOKE_AUTH_LOG" 2>&1 &
+          auth=$!
+          (cd services/template && exec target/debug/mstack-service) &
+          service=$!
+          trap 'kill "$auth" "$service" 2>/dev/null || true' EXIT
+          for port in 3080 3081; do
+            curl -fs --retry 10 --retry-connrefused --retry-delay 1 "http://localhost:$port/health"
+          done
+          node services/template/scripts/smoke.mjs
 
   auth-image:
     needs: [verify]

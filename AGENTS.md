@@ -28,6 +28,10 @@ This repo is an agent-first kit for building, deploying, and patching single-ten
   - `skills/mstack-sync/SKILL.md` — Propagate `registry/` security fixes across derived repos using `mstack.json`.
   - `skills/mstack-audit/SKILL.md` — Source-first security audit (trust boundaries + hunter/verifier pass).
 
+## Tests
+
+Keep shared Rust tests in the template, after the production code in each module. Distribute only the source from `registry/`. Prefer end-to-end checks for user flows. Keep focused tests for security boundaries, failure cases and data integrity.
+
 ## Verification before commits
 
 ```bash
