@@ -94,50 +94,54 @@ pub struct BackupSnapshot {
     pub pruned: usize,
 }
 
-fn is_retryable(err: &turso::Error) -> bool {
-    let msg = err.to_string().to_ascii_lowercase();
-    msg.contains("conflict") || msg.contains("busy") || msg.contains("locked")
+fn is_retryable(err: &anyhow::Error) -> bool {
+    match err.downcast_ref::<turso::Error>() {
+        Some(turso::Error::Busy(_) | turso::Error::BusySnapshot(_)) => true,
+        // Turso 0.9 exposes MVCC write conflicts as a generic engine error.
+        Some(turso::Error::Error(message)) => message == "Write-write conflict",
+        _ => false,
+    }
 }
 
-/// Runs `work` inside a `BEGIN CONCURRENT` transaction, committing on `Ok` and rolling back on `Err`.
-/// Retries automatically with short backoff when Turso MVCC reports a transient write conflict or busy state.
+/// Retry the whole transaction on contention. Keep external effects outside
+/// `work` and preserve database errors with `?` until the retry decision.
 #[allow(dead_code)]
 pub async fn transaction<T, E, F, Fut>(
     conn: &Connection,
-    map_db: impl Fn(turso::Error) -> E,
+    map_db: impl Fn(anyhow::Error) -> E,
     mut work: F,
 ) -> Result<T, E>
 where
+    E: std::fmt::Debug + std::fmt::Display + Send + Sync + 'static,
     F: FnMut() -> Fut,
-    Fut: Future<Output = Result<T, E>>,
+    Fut: Future<Output = Result<T>>,
 {
     for attempt in 0..TX_MAX_ATTEMPTS {
-        if let Err(err) = conn.execute("BEGIN CONCURRENT", ()).await {
-            if is_retryable(&err) && attempt + 1 < TX_MAX_ATTEMPTS {
-                tokio::time::sleep(backoff(attempt)).await;
-                continue;
-            }
-            return Err(map_db(err));
-        }
-
-        match work().await {
-            Ok(value) => match conn.execute("COMMIT", ()).await {
-                Ok(_) => return Ok(value),
-                Err(err) => {
-                    let _ = conn.execute("ROLLBACK", ()).await;
-                    if is_retryable(&err) && attempt + 1 < TX_MAX_ATTEMPTS {
-                        tracing::debug!(attempt = attempt + 1, %err, "retrying MVCC write conflict");
-                        tokio::time::sleep(backoff(attempt)).await;
-                        continue;
-                    }
-                    return Err(map_db(err));
+        let err = match conn.execute("BEGIN CONCURRENT", ()).await {
+            Err(err) => err.into(),
+            Ok(_) => {
+                let err = match work().await {
+                    Ok(value) => match conn.execute("COMMIT", ()).await {
+                        Ok(_) => return Ok(value),
+                        Err(err) => err.into(),
+                    },
+                    Err(err) => err,
+                };
+                if !conn.is_autocommit().unwrap_or(false)
+                    && let Err(rollback) = conn.execute("ROLLBACK", ()).await
+                {
+                    tracing::warn!(%rollback, "rollback failed, skipping retry");
+                    return Err(err.downcast::<E>().unwrap_or_else(map_db));
                 }
-            },
-            Err(err) => {
-                let _ = conn.execute("ROLLBACK", ()).await;
-                return Err(err);
+                err
             }
+        };
+        if !is_retryable(&err) || attempt + 1 == TX_MAX_ATTEMPTS {
+            // Return domain errors (e.g. MCP authorization failures) unchanged.
+            return Err(err.downcast::<E>().unwrap_or_else(map_db));
         }
+        tracing::debug!(attempt = attempt + 1, %err, "retrying transaction");
+        tokio::time::sleep(backoff(attempt)).await;
     }
     unreachable!("TX_MAX_ATTEMPTS >= 1")
 }
@@ -165,7 +169,9 @@ impl Db {
     }
 
     pub fn connect(&self) -> Result<Connection> {
-        Ok(self.inner.connect()?)
+        let conn = self.inner.connect()?;
+        conn.busy_timeout(Duration::from_millis(250))?;
+        Ok(conn)
     }
 
     /// Runs ordered SQL migrations tracked via `PRAGMA user_version`.
@@ -361,6 +367,62 @@ fn prune_backups(dir: &Path, prefix: &str, keep: usize) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn locked_statement_rolls_back_before_retry() -> Result<()> {
+        let db = Db::open(":memory:").await?;
+        let conn = db.connect()?;
+        conn.execute("CREATE TABLE items (id INTEGER PRIMARY KEY)", ())
+            .await?;
+        let mut locked = true;
+        transaction(&conn, crate::kit::mcp::internal, || {
+            let fail = std::mem::take(&mut locked);
+            let conn = &conn;
+            async move {
+                conn.execute("INSERT INTO items VALUES (1)", ()).await?;
+                if fail {
+                    return Err(anyhow::Error::new(turso::Error::Busy(
+                        "database is locked".into(),
+                    ))
+                    .context("second statement"));
+                }
+                Ok(())
+            }
+        })
+        .await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn concurrent_writers_preserve_both_increments() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("mstack-lock-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = Db::open(&dir.join("app.db").to_string_lossy()).await?;
+        let first = db.connect()?;
+        let second = db.connect()?;
+        first
+            .execute_batch("CREATE TABLE counter (n INTEGER); INSERT INTO counter VALUES (0);")
+            .await?;
+        let increment = "UPDATE counter SET n = n + 1";
+        first.execute("BEGIN CONCURRENT", ()).await?;
+        first.execute(increment, ()).await?;
+        let (writer, contender) = tokio::join!(
+            async {
+                tokio::time::sleep(Duration::from_millis(8)).await;
+                first.execute("COMMIT", ()).await
+            },
+            transaction(&second, anyhow::Error::from, || async {
+                second.execute(increment, ()).await?;
+                Ok(())
+            }),
+        );
+        writer?;
+        contender?;
+        let mut rows = first.query("SELECT n FROM counter", ()).await?;
+        assert_eq!(rows.next().await?.unwrap().get::<i64>(0)?, 2);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn migrates_backs_up_and_runs_concurrent_transactions() -> Result<()> {

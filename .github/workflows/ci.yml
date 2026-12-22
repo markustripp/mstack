@@ -60,7 +60,8 @@ jobs:
           npm ci --prefix services/auth --no-audit --no-fund
           cargo build --locked --manifest-path services/template/Cargo.toml
           export SMOKE_AUTH_LOG="$RUNNER_TEMP/auth.log" MSTACK_LOCAL_DEMO=true
-          export BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
+          BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
+          export BETTER_AUTH_SECRET
           (cd services/auth && exec node server.mjs) >"$SMOKE_AUTH_LOG" 2>&1 &
           auth=$!
           (cd services/template && exec target/debug/mstack-service) &
@@ -88,6 +89,7 @@ jobs:
         with:
           context: services/auth
           push: true
+          pull: true
           platforms: linux/amd64,linux/arm64
           tags: |
             ghcr.io/${{ github.repository_owner }}/mstack-auth:latest
