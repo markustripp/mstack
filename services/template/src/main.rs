@@ -230,8 +230,7 @@ impl Service {
                         now.as_str(),
                     ),
                 )
-                .await
-                .map_err(mcp::internal)?;
+                .await?;
                 events::emit(
                     &conn,
                     &self.source,
@@ -240,7 +239,6 @@ impl Service {
                     json!({ "note_id": id, "title": params.title }),
                 )
                 .await
-                .map_err(mcp::internal)
             })
             .await?;
 

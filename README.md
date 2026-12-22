@@ -39,9 +39,16 @@ For [mstack Hub](https://github.com/markustripp/mstack-hub), configure `MSTACK_H
 
 Auth syncs the Hub’s live resources every 30 seconds. When a resource disappears from a valid response, Auth disables its Hub-managed registration. It restores that registration when the service returns. Entries in `MCP_RESOURCES` stay configured. Review older, unmarked registrations manually. Existing access tokens can remain valid until expiry.
 
+### Test Microsoft Entra ID
+
+Register a single-tenant **Web** application in a test directory. For local Auth on port 3081 use `http://localhost:3081/api/auth/callback/microsoft`. Set `AUTH_URL=http://localhost:3081`, `MICROSOFT_TENANT_ID` to the directory ID, `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` on Auth. Keep the secret outside Git. Disable demo mode.
+
+Set `AUTH_DISABLE_MAGIC_LINK=true` to test SSO alone. Verify that `/api/auth-ui-config` lists only `microsoft` before inviting users. Missing client credentials enable the magic-link fallback. Test an authorized member, an account without a Hub grant and an account outside the tenant. Check the actual tool calls as well as sign-in.
+
 ## Components and operation
 
 - The template uses Axum, `rmcp 3.11.0` and embedded `turso 0.9.0-pre.6`. Rust serves the built Vite UI. The registry includes authentication, audit, membership, database and event modules.
+- In `db-turso` 0.3, use `?` inside `db::transaction` to preserve the database error. Convert business errors with `.into()`. The helper retries transient conflicts up to four attempts in total. Keep network calls outside the closure and write delivery requests to the outbox.
 - Use one writer per data volume. The snapshot worker defaults to six-hour intervals and 48 timestamped backups. Configure `MSTACK_BACKUP_INTERVAL_MINS`, `MSTACK_BACKUP_KEEP` and a separate `MSTACK_BACKUP_DIR` per instance.
 - Local snapshots share the host's failure risk. The optional [restic script](infra/uncloud/backup.sh) takes explicit `*-latest.db` files. Pass the media directory immediately after each `headcode-latest.db`. The script rejects symlinks, empty snapshots and snapshots older than the configured limit (420 minutes by default). Configure the repository and retention separately.
 - [CI](.github/workflows/ci.yml) checks the template and builds images. [CVE Radar](infra/ci/cve-radar.yml) is an optional workflow. Before an upgrade, test a restore in a separate directory. Stop the old writer before starting its replacement, then check health, authentication and tool access.
