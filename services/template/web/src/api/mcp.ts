@@ -115,5 +115,3 @@ export type Note = {
 export const listNotes = () => callTool<{ notes: Note[] }>("notes_list");
 export const createNote = (title: string, body: string) =>
   callTool<{ note: Note; event_id: string }>("note_create", { title, body });
-export const createBackup = () =>
-  callTool<{ path: string; size_bytes: number }>("backup_snapshot");

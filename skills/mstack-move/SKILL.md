@@ -1,6 +1,6 @@
 ---
 name: mstack-move
-description: Move a stateful mstack service and its embedded Turso database to another host in an Uncloud cluster without waiting for DNS propagation.
+description: Move an mstack service (and local files, if any) to another host in an Uncloud cluster without waiting for DNS propagation.
 ---
 
 # mstack-move
@@ -13,8 +13,8 @@ Use this skill when a service needs a faster server or when replacing a host for
    ```bash
    uc machine add root@<new-ip> -n <new-host> -y
    ```
-2. **Take a consistent Turso snapshot** on the source host (via the service's `backup_snapshot` tool or `VACUUM INTO`).
-3. **Transfer snapshot** into the target host's Docker volume (`<volume>/_data/app.db`, owned by UID `1001:1001`).
+2. **Take a pre-move backup** of PostgreSQL with `infra/postgres/backup.sh`.
+3. **Transfer local files (if any):** Services keep database state in the environment's PostgreSQL 19 instance via `DATABASE_URL`. If the service stores local files (such as Headcode CMS `/data/media`), transfer that volume to the target host (owned by UID `1001:1001`).
    - If using an image not yet in a registry, transfer it server-to-server: `docker save <image> | ssh root@<new-ip> docker load`.
 4. **Update placement** in `compose.yaml`:
    ```yaml

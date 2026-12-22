@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Database, LogIn, LogOut, Plus, ShieldCheck } from "lucide-react";
+import { LogIn, LogOut, Plus, ShieldCheck } from "lucide-react";
 
 import {
   ApiError,
-  createBackup,
   createNote,
   getAccessToken,
   getHealth,
@@ -51,10 +50,6 @@ export function App() {
     },
   });
 
-  const backupMutation = useMutation({
-    mutationFn: createBackup,
-  });
-
   const logoutMutation = useMutation({
     mutationFn: logout,
     onSuccess: () => {
@@ -71,7 +66,6 @@ export function App() {
 
   const errorMessage =
     (createMutation.error instanceof ApiError && createMutation.error.message) ||
-    (backupMutation.error instanceof ApiError && backupMutation.error.message) ||
     (notes.error instanceof ApiError && notes.error.message) ||
     null;
 
@@ -85,7 +79,7 @@ export function App() {
           <div>
             <h1 className="text-base font-semibold tracking-tight">mstack service</h1>
             <p className="text-xs text-muted-foreground">
-              Single-container Rust MCP + embedded Turso + Vite SPA
+              Rust MCP + PostgreSQL + Vite SPA
             </p>
           </div>
         </div>
@@ -125,18 +119,7 @@ export function App() {
         <>
           <Card className="p-5">
             <form onSubmit={handleSubmit} className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold">New note</h2>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => backupMutation.mutate()}
-                  disabled={backupMutation.isPending}
-                >
-                  <Database className="h-3.5 w-3.5" />
-                  {backupMutation.isPending ? "Snapshotting…" : "Backup snapshot"}
-                </Button>
-              </div>
+              <h2 className="text-sm font-semibold">New note</h2>
               <Input
                 placeholder="Title"
                 value={title}
@@ -159,13 +142,6 @@ export function App() {
               </div>
             </form>
           </Card>
-
-          {backupMutation.data && (
-            <Card className="p-4 text-xs text-muted-foreground">
-              Backup written to <code>{backupMutation.data.path}</code> (
-              {backupMutation.data.size_bytes} bytes)
-            </Card>
-          )}
 
           {errorMessage && (
             <Card className="border-destructive/50 p-4 text-sm text-destructive">

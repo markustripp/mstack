@@ -31,12 +31,12 @@ Use this skill to bring a new `mstack` service online on any Linux VM with SSH (
    ```
 4. **Register resource in Better Auth:**
    Add `https://<subdomain>.<domain>/mcp` to `MCP_RESOURCES` in the auth service env and redeploy `auth`.
-5. **Deploy service:**
-   Ensure `compose.yaml` defines `x-ports: [<subdomain>.<domain>:3080/https]` and a persistent `/data` volume, then run:
+5. **Run migrations & deploy service:**
+   Ensure `compose.yaml` defines `x-ports: [<subdomain>.<domain>:3080/https]`, a restricted runtime `DATABASE_URL` pointing to the service's schema/role on the environment's PostgreSQL 19 instance (and a persistent `/data` volume only if the service stores local files, such as CMS media). Run `--migrate` first using the deployment role in the same environment, then deploy:
    ```bash
    uc deploy -f compose.yaml -y
    ```
 6. **Verify:**
    - `GET https://<subdomain>.<domain>/health` returns `200 {"ok":true,...}`.
    - `POST https://<subdomain>.<domain>/mcp` without token returns `401` with `WWW-Authenticate: Bearer resource_metadata="..."`.
-   - Complete OAuth 2.1 flow and confirm tool calls + `VACUUM INTO` snapshot succeed.
+   - Complete OAuth 2.1 flow and confirm tool calls succeed (and PostgreSQL backups via `infra/postgres/backup.sh` are configured).

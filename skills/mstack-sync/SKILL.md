@@ -5,14 +5,14 @@ description: Audit mstack services for CVEs and roll out registry/ kit security 
 
 # mstack-sync
 
-Use this skill when a CVE drops (OS, Caddy, Rust crates, Turso, Better Auth, or `registry/auth/auth.rs`).
+Use this skill when a CVE drops (OS, Caddy, Rust crates, PostgreSQL / SQLx, Better Auth, or `registry/auth/auth.rs`).
 
 ## Part A: CVE Audit in a Service Repo
 
 1. Run `cargo audit` (RustSec) and `trivy image <base-image>`.
 2. For `services/auth`, run `npm audit --omit=dev`.
-3. Bump vulnerable crates/images, run `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`.
-4. Trigger a pre-deploy `VACUUM INTO` snapshot, push image via CI (Blacksmith → GHCR), and run `uc deploy -y`.
+3. Bump vulnerable crates/images, run `cargo fmt --check && cargo clippy --all-targets -- -D warnings && TEST_DATABASE_URL=<disposable-pg-url> cargo test`.
+4. Take a pre-deploy backup with `infra/postgres/backup.sh`, push image via CI (Blacksmith → GHCR), run `--migrate` with the deployment role if migrations changed, and run `uc deploy -y`.
 
 ## Part B: Propagating `registry/` Fixes (shadcn-style)
 

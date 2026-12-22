@@ -49,7 +49,6 @@ const MIGRATIONS: &[&str] = &[
 struct Service {
     db: Db,
     source: String,
-    data_dir: PathBuf,
     skills: Option<Arc<SkillCatalog>>,
 }
 
@@ -61,7 +60,7 @@ struct CreateNoteParams {
     body: String,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, JsonSchema, sqlx::FromRow)]
 struct Note {
     id: String,
     title: String,
@@ -79,12 +78,6 @@ struct Notes {
 struct CreatedNote {
     note: Note,
     event_id: String,
-}
-
-#[derive(Serialize, JsonSchema)]
-struct BackupResult {
-    path: String,
-    size_bytes: u64,
 }
 
 #[tool_handler]
@@ -177,24 +170,9 @@ impl Service {
         let (_caller, call) = audit::begin(SERVICE_NAME, "notes_list", AccessKind::Read, &parts)?;
         call.require_role(&["viewer", "editor", "admin"])?;
         call.run(async {
-            let conn = self.db.connect().map_err(mcp::internal)?;
-            let mut rows = conn
-                .query(
-                    "SELECT id, title, body, created_by, created_at FROM notes ORDER BY created_at DESC",
-                    (),
-                )
-                .await
-                .map_err(mcp::internal)?;
-            let mut notes = Vec::new();
-            while let Some(row) = rows.next().await.map_err(mcp::internal)? {
-                notes.push(Note {
-                    id: row.get(0).map_err(mcp::internal)?,
-                    title: row.get(1).map_err(mcp::internal)?,
-                    body: row.get(2).map_err(mcp::internal)?,
-                    created_by: row.get(3).map_err(mcp::internal)?,
-                    created_at: row.get(4).map_err(mcp::internal)?,
-                });
-            }
+            let notes = sqlx::query_as::<_, Note>(
+                "SELECT id, title, body, created_by, created_at FROM notes ORDER BY created_at DESC"
+            ).fetch_all(&self.db).await.map_err(mcp::internal)?;
             Ok(Json(Notes { notes }))
         })
         .await
@@ -217,31 +195,16 @@ impl Service {
 
         call.run(async {
             let now = Utc::now().to_rfc3339();
-            let conn = self.db.connect().map_err(mcp::internal)?;
-
-            let emitted = db::transaction(&conn, mcp::internal, || async {
-                conn.execute(
-                    "INSERT INTO notes (id, title, body, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    (
-                        id.as_str(),
-                        params.title.as_str(),
-                        params.body.as_str(),
-                        caller.sub.as_str(),
-                        now.as_str(),
-                    ),
-                )
-                .await?;
-                events::emit(
-                    &conn,
-                    &self.source,
-                    "service.note.created",
-                    Some(&caller.sub),
-                    json!({ "note_id": id, "title": params.title }),
-                )
-                .await
-            })
-            .await?;
-
+            let mut tx = self.db.begin().await.map_err(mcp::internal)?;
+            sqlx::query("INSERT INTO notes (id, title, body, created_by, created_at) VALUES ($1, $2, $3, $4, $5)")
+                .bind(&id).bind(&params.title).bind(&params.body).bind(&caller.sub).bind(&now)
+                .execute(&mut *tx).await.map_err(mcp::internal)?;
+            let emitted = events::emit(
+                &mut tx, &self.source, "service.note.created", Some(&caller.sub),
+                json!({ "note_id": id, "title": params.title }),
+            ).await.map_err(mcp::internal)?;
+            tx.commit().await.map_err(mcp::internal)?;
+            events::wake();
             Ok(Json(CreatedNote {
                 note: Note {
                     id,
@@ -251,29 +214,6 @@ impl Service {
                     created_at: now,
                 },
                 event_id: emitted.id,
-            }))
-        })
-        .await
-    }
-
-    #[tool(
-        description = "Create a consistent online Turso backup snapshot using VACUUM INTO.",
-        annotations(read_only_hint = false)
-    )]
-    async fn backup_snapshot(
-        &self,
-        Extension(parts): Extension<Parts>,
-    ) -> Result<Json<BackupResult>, ErrorData> {
-        let (_caller, call) =
-            audit::begin(SERVICE_NAME, "backup_snapshot", AccessKind::Admin, &parts)?;
-        call.require_role(&["admin"])?;
-        call.run(async {
-            let ts = Utc::now().format("%Y%m%dT%H%M%SZ");
-            let dest = self.data_dir.join("backups").join(format!("snap-{ts}.db"));
-            let size_bytes = self.db.backup_to(&dest).await.map_err(mcp::internal)?;
-            Ok(Json(BackupResult {
-                path: dest.display().to_string(),
-                size_bytes,
             }))
         })
         .await
@@ -288,10 +228,9 @@ fn env(name: &str, default: &str) -> String {
 async fn main() -> Result<()> {
     mcp::init_tracing("mstack_service=info,warn");
 
-    let data_dir = PathBuf::from(env("MSTACK_DATA_DIR", "./data"));
-    let db = Db::open(&data_dir.join("app.db").to_string_lossy()).await?;
-    db.migrate(MIGRATIONS).await?;
-
+    let Some(db) = db::open(MIGRATIONS).await? else {
+        return Ok(());
+    };
     let skills_dir = env("MSTACK_SKILLS_DIR", "./skills");
     let catalog = skills::load(&skills_dir)?;
     if let Some(ref c) = catalog {
@@ -316,10 +255,6 @@ async fn main() -> Result<()> {
         events::spawn_worker(db.clone(), http.clone(), url, secret);
     }
 
-    if let Some(backup_cfg) = db::BackupConfig::from_env(data_dir.join("backups"), "app") {
-        db.spawn_backup_worker(backup_cfg);
-    }
-
     let mode = match env("MSTACK_SESSION_MODE", "stateless").as_str() {
         "stateful" => SessionMode::Stateful,
         _ => SessionMode::Stateless,
@@ -328,12 +263,10 @@ async fn main() -> Result<()> {
     let auth = Auth::new(SERVICE_NAME, &base_url, issuers.clone(), http.clone());
     let svc_db = db.clone();
     let svc_source = base_url.clone();
-    let svc_dir = data_dir.clone();
     let mcp_routes = mcp::mcp_router(&base_url, auth, mode, move || {
         Ok(Service {
             db: svc_db.clone(),
             source: svc_source.clone(),
-            data_dir: svc_dir.clone(),
             skills: catalog.clone(),
         })
     })?;
@@ -384,20 +317,17 @@ mod tests {
 
     #[tokio::test]
     async fn tools_enforce_signed_roles_before_accessing_data() -> Result<()> {
-        let data_dir = std::env::temp_dir().join(format!("roles-{}", Uuid::new_v4()));
         let service = Service {
-            db: Db::open(&data_dir.join("app.db").to_string_lossy()).await?,
+            db: db::test_db(MIGRATIONS).await?,
             source: "local".into(),
-            data_dir: data_dir.clone(),
             skills: None,
         };
-        service.db.migrate(MIGRATIONS).await?;
-        for (role, read, write, backup) in [
-            (None, false, false, false),
-            (Some("other"), false, false, false),
-            (Some("viewer"), true, false, false),
-            (Some("editor"), true, true, false),
-            (Some("admin"), true, true, true),
+        for (role, read, write) in [
+            (None, false, false),
+            (Some("other"), false, false),
+            (Some("viewer"), true, false),
+            (Some("editor"), true, true),
+            (Some("admin"), true, true),
         ] {
             let (mut parts, _) = http::Request::new(()).into_parts();
             parts.extensions.insert(kit::auth::Caller {
@@ -421,15 +351,7 @@ mod tests {
                     .is_ok(),
                 write
             );
-            assert_eq!(
-                service
-                    .backup_snapshot(Extension(parts.clone()))
-                    .await
-                    .is_ok(),
-                backup
-            );
         }
-        std::fs::remove_dir_all(data_dir)?;
         Ok(())
     }
 }
