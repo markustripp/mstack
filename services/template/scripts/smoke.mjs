@@ -2,7 +2,7 @@
 // /health -> 401 challenge (RFC 9728) -> OAuth 2.1 metadata -> DCR
 // -> dev magic-link sign-in -> PKCE + consent -> EdDSA at+jwt
 // -> invalid token denial (mstack::audit) -> initialize + tools/list + skills/list
-// -> note_create + notes_list + online VACUUM INTO backup_snapshot.
+// -> note_create + notes_list.
 //
 // Usage:
 //   node services/template/scripts/smoke.mjs [mcp-url]
@@ -264,8 +264,7 @@ const tools = await step("tools/list", () => rpc("tools/list", {}));
 const toolNames = tools.result?.tools?.map((t) => t.name) ?? [];
 check(
   toolNames.includes("notes_list") &&
-    toolNames.includes("note_create") &&
-    toolNames.includes("backup_snapshot"),
+    toolNames.includes("note_create"),
   `tools (${toolNames.length}): ${toolNames.join(", ")}`,
 );
 
@@ -296,13 +295,6 @@ if (role === "none") {
   const listed = await call("notes_list");
   check(Array.isArray(listed.notes) && (!created || listed.notes.some((n) => n.id === created.note.id)), "notes listed");
 }
-if (role === "admin") {
-  const backup = await call("backup_snapshot");
-  check(backup.size_bytes > 0 && backup.path, "online VACUUM INTO backup");
-} else {
-  await denied("backup_snapshot");
-}
-
 console.log("\ntimings (ms):", timings);
 console.log(`trace_id: ${traceId}`);
 console.log("Inspect Zero-PII audit logs: docker compose logs service | grep mstack::audit");

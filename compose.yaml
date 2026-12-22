@@ -1,34 +1,69 @@
-# Local 3-minute quickstart: Better Auth (OAuth 2.1 + Magic Link dev logs) + Rust MCP template.
-# No domain, no Resend API key, no external database required.
-#
-#   docker compose up -d --build
-#   node services/template/scripts/smoke.mjs
-#   docker compose logs service | grep mstack::audit
-#
+# Local demo only. All credentials here and in services/local-postgres.sql are public.
+# docker compose up -d --build --wait
+# node services/template/scripts/smoke.mjs
+
+x-local-auth: &local-auth
+  AUTH_URL: "http://localhost:3081"
+  MSTACK_LOCAL_DEMO: "true"
+  AUTH_BRAND: "mstack local"
+  MCP_RESOURCES: "http://localhost:3080/mcp"
+  BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:-local-dev-secret-change-in-production-32bytes}"
+
 services:
+  postgres:
+    image: postgres:19-bookworm
+    environment:
+      POSTGRES_PASSWORD: local-bootstrap
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./services/local-postgres.sql:/docker-entrypoint-initdb.d/local.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  auth-migrate:
+    build: ./services/auth
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["node", "server.mjs", "--migrate"]
+    environment:
+      <<: *local-auth
+      DATABASE_URL: "postgresql://auth_owner:local-auth-owner@postgres/auth"
+
+  service-migrate:
+    build: ./services/template
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["mstack-service", "--migrate"]
+    environment:
+      DATABASE_URL: "postgresql://template_owner:local-template-owner@postgres/apps"
+
   auth:
     build: ./services/auth
+    depends_on:
+      auth-migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:3081:3081"
     environment:
+      <<: *local-auth
       PORT: "3081"
-      AUTH_URL: "http://localhost:3081"
-      MSTACK_LOCAL_DEMO: "true" # Local Auth signs an admin role for the demo service only.
-      AUTH_BRAND: "mstack local"
-      AUTH_DB_PATH: "/data/auth.db"
-      MCP_RESOURCES: "http://localhost:3080/mcp"
-      BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:-local-dev-secret-change-in-production-32bytes}"
+      DATABASE_URL: "postgresql://auth_runtime:local-auth-runtime@postgres/auth"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3081/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 3s
       timeout: 3s
       retries: 15
-    volumes:
-      - auth-data:/data
 
   service:
     build: ./services/template
     depends_on:
+      service-migrate:
+        condition: service_completed_successfully
       auth:
         condition: service_healthy
     ports:
@@ -36,14 +71,11 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "3080"
+      DATABASE_URL: "postgresql://template_runtime:local-template-runtime@postgres/apps"
       MSTACK_URL: "http://localhost:3080"
-      MSTACK_DATA_DIR: "/data"
-      # Validate external issuer claim while fetching JWKS over Docker's internal network.
+      # Validate the external issuer and use the internal Docker address for JWKS.
       AUTH_ISSUERS: "http://localhost:3081/api/auth|http://auth:3081/api/auth/jwks"
       RUST_LOG: "mstack_service=info,warn"
-    volumes:
-      - service-data:/data
 
 volumes:
-  auth-data:
-  service-data:
+  postgres-data:

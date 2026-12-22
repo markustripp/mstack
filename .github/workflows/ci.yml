@@ -12,15 +12,30 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:19-bookworm
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: mstack_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:ci-only@127.0.0.1:5432/mstack_test
     steps:
       - uses: actions/checkout@v4
 
       - name: Check registry/ matches services/template/src/kit/
         run: |
-          # The template keeps private Rust tests at the end of each copied module.
-          for src in registry/{core,auth,db-turso,events}/*.rs; do
+          # The copied prefix includes test helpers. Template tests may follow it.
+          for src in registry/{core,auth,db-postgres,events}/*.rs; do
             file="services/template/src/kit/${src##*/}"
-            diff -uB "$src" <(sed '/^#\[cfg(test)\]$/,$d' "$file")
+            diff -u "$src" <(head -c "$(wc -c < "$src")" "$file")
           done
 
       - name: Check JS syntax (auth + smoke)
@@ -29,7 +44,8 @@ jobs:
           node-version: "26"
       - run: |
           node --check services/auth/server.mjs
-          node --test services/auth/hub-resources.test.mjs
+          npm ci --prefix services/auth --no-audit --no-fund
+          npm test --prefix services/auth
           node --check services/template/scripts/smoke.mjs
 
       - name: Check template Vite SPA (lint, typecheck, build)
@@ -52,19 +68,21 @@ jobs:
         working-directory: services/template
         run: |
           cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
 
-      - name: Exercise sign-in, permissions, notes and backup over MCP
+      - name: Exercise sign-in, permissions and notes over MCP using runtime roles
         run: |
-          npm ci --prefix services/auth --no-audit --no-fund
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f services/local-postgres.sql
           cargo build --locked --manifest-path services/template/Cargo.toml
           export SMOKE_AUTH_LOG="$RUNNER_TEMP/auth.log" MSTACK_LOCAL_DEMO=true
           BETTER_AUTH_SECRET="$(openssl rand -hex 32)"
           export BETTER_AUTH_SECRET
-          (cd services/auth && exec node server.mjs) >"$SMOKE_AUTH_LOG" 2>&1 &
+          DATABASE_URL=postgresql://auth_owner:local-auth-owner@127.0.0.1/auth node services/auth/server.mjs --migrate
+          DATABASE_URL=postgresql://template_owner:local-template-owner@127.0.0.1/apps services/template/target/debug/mstack-service --migrate
+          (cd services/auth && DATABASE_URL=postgresql://auth_runtime:local-auth-runtime@127.0.0.1/auth exec node server.mjs) >"$SMOKE_AUTH_LOG" 2>&1 &
           auth=$!
-          (cd services/template && exec target/debug/mstack-service) &
+          (cd services/template && DATABASE_URL=postgresql://template_runtime:local-template-runtime@127.0.0.1/apps exec target/debug/mstack-service) &
           service=$!
           trap 'kill "$auth" "$service" 2>/dev/null || true' EXIT
           for port in 3080 3081; do

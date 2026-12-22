@@ -1,19 +1,8 @@
 // Better Auth server with MCP OAuth 2.1, CIMD, Agent Auth, Magic Link, and optional Microsoft Entra ID SSO.
-// Uses Node 26 built-in node:sqlite and Resend HTTP API. Handles SIGTERM cleanly.
+// Uses PostgreSQL via node-postgres pg.Pool (DATABASE_URL) and Resend HTTP API. Handles SIGTERM cleanly.
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
-import {
-  copyFileSync,
-  existsSync,
-  linkSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-} from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { extname, join, resolve, sep } from "node:path";
 
 import { agentAuth } from "@better-auth/agent-auth";
 import { cimd } from "@better-auth/cimd";
@@ -23,11 +12,20 @@ import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { toNodeHandler } from "better-auth/node";
 import { jwt, magicLink } from "better-auth/plugins";
+import pg from "pg";
+
 import { syncResources } from "./hub-resources.mjs";
+
+const { Pool } = pg;
+
+const migrateOnly = process.argv.includes("--migrate");
+const databaseUrl = (process.env.DATABASE_URL ?? "").trim();
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL is required");
+}
 
 const authUrl = (process.env.AUTH_URL ?? "http://localhost:3081").replace(/\/$/, "");
 const brand = process.env.AUTH_BRAND ?? "Headcode";
-const dbPath = process.env.AUTH_DB_PATH ?? "./data/auth.db";
 const webDir = resolve(process.env.AUTH_WEB_DIR ?? "./web/dist");
 const themeCssPath = (process.env.AUTH_THEME_CSS ?? "").trim();
 const configured = (process.env.MCP_RESOURCES ?? "http://localhost:3080/mcp")
@@ -41,7 +39,9 @@ const hubUrl = (process.env.MSTACK_HUB_URL ?? "").replace(/\/$/, "");
 const hubSecret = process.env.MSTACK_HUB_SECRET ?? "";
 // Standalone quickstart only. A failed Hub lookup must never grant a role.
 const localDemo =
-  process.env.MSTACK_LOCAL_DEMO === "true" && !hubUrl && !hubSecret &&
+  process.env.MSTACK_LOCAL_DEMO === "true" &&
+  !hubUrl &&
+  !hubSecret &&
   ["localhost", "127.0.0.1", "[::1]"].includes(new URL(authUrl).hostname);
 const issuerUrl = `${authUrl}/api/auth`;
 
@@ -63,9 +63,14 @@ const authMode = microsoftEnabled
     : "entra-only"
   : "magic-link-only";
 
-mkdirSync(dirname(dbPath), { recursive: true });
-const db = new DatabaseSync(dbPath);
-db.exec("PRAGMA journal_mode = WAL;");
+const pool = new Pool({
+  connectionString: databaseUrl,
+  connectionTimeoutMillis: 5_000,
+  max: 5,
+});
+pool.on("error", (err) => {
+  console.error(JSON.stringify({ level: "error", msg: "pg-pool-error", err: String(err) }));
+});
 
 async function fetchHubRole(sub, resource) {
   if (!hubUrl || !hubSecret || !sub || !resource) return null;
@@ -93,7 +98,7 @@ async function syncHubResources() {
     });
     if (!res.ok) return;
     const data = await res.json();
-    const next = syncResources(db, configured, data?.resources);
+    const next = await syncResources(pool, configured, data?.resources);
     // Keep the array shared with Better Auth's client registration options.
     resources.splice(0, resources.length, ...next);
   } catch (err) {
@@ -118,10 +123,10 @@ async function sendEmail({ to, subject, text }) {
   if (!res.ok) throw new Error(`Resend ${res.status}: ${await res.text()}`);
 }
 
-export const auth = betterAuth({
+const authOptions = {
   baseURL: authUrl,
   secret: process.env.BETTER_AUTH_SECRET,
-  database: db,
+  database: pool,
   disabledPaths: ["/token"],
   ...(microsoftEnabled
     ? {
@@ -183,122 +188,41 @@ export const auth = betterAuth({
       onExecute: async ({ capability }) => ({ ok: true, capability, ts: new Date().toISOString() }),
     }),
   ],
-});
+};
 
-const { runMigrations } = await getMigrations(auth.options);
-await runMigrations();
-await syncHubResources();
-const hubSyncTimer = hubUrl && hubSecret ? setInterval(syncHubResources, 30_000) : null;
-hubSyncTimer?.unref?.();
+export let auth;
 
-// Built-in automatic online VACUUM INTO backup worker for auth.db.
-// Matches Rust mstack services (MSTACK_BACKUP_INTERVAL_MINS, MSTACK_BACKUP_DIR, MSTACK_BACKUP_KEEP).
-let shuttingDown = false;
-let backupStartTimer = null;
-let backupIntervalTimer = null;
-
-function parseBackupIntervalMins(raw) {
-  const trimmed = (raw ?? "").trim();
-  if (!trimmed) return 360;
-  if (/^(0|off|false|disabled)$/i.test(trimmed)) return 0;
-  const parsed = Number.parseInt(trimmed, 10);
-  if (Number.isFinite(parsed) && parsed > 0) return parsed;
-  console.warn(
-    JSON.stringify({
-      level: "warn",
-      msg: "invalid-backup-interval-using-default",
-      value: trimmed,
-      defaultMins: 360,
-    }),
-  );
-  return 360;
-}
-
-function runAuthBackupOnce(backupDir, keep) {
-  if (shuttingDown) return;
-  mkdirSync(backupDir, { recursive: true });
-  const ts = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-  const dest = join(backupDir, `auth-${ts}.db`);
-  const tmp = join(backupDir, `.auth-${ts}.${process.pid}.tmp`);
-  rmSync(tmp, { force: true });
+if (migrateOnly) {
   try {
-    db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
-    const sizeBytes = statSync(tmp).size;
-    renameSync(tmp, dest);
-
-    const latestPath = join(backupDir, "auth-latest.db");
-    const latestTmp = join(backupDir, `.auth-latest.${process.pid}.tmp`);
-    rmSync(latestTmp, { force: true });
-    try {
-      linkSync(dest, latestTmp);
-    } catch {
-      copyFileSync(dest, latestTmp);
-    }
-    renameSync(latestTmp, latestPath);
-
-    const snapshots = readdirSync(backupDir)
-      .filter((name) => /^auth-\d{8}T\d{6}Z\.db$/.test(name))
-      .sort();
-    let pruned = 0;
-    const excess = Math.max(0, snapshots.length - keep);
-    for (const old of snapshots.slice(0, excess)) {
-      try {
-        rmSync(join(backupDir, old), { force: true });
-        pruned++;
-      } catch {
-        // ignore best-effort prune error
-      }
-    }
+    const { toBeCreated, toBeAdded, toBeAddedIndexes, runMigrations } =
+      await getMigrations(authOptions);
+    await runMigrations();
     console.log(
       JSON.stringify({
         level: "info",
-        msg: "backup-completed",
-        path: dest,
-        latest: latestPath,
-        sizeBytes,
-        pruned,
+        msg: "migrations-completed",
+        created: toBeCreated.length,
+        altered: toBeAdded.length,
+        indexes: toBeAddedIndexes.length,
       }),
     );
-  } catch (err) {
-    rmSync(tmp, { force: true });
-    console.warn(JSON.stringify({ level: "warn", msg: "backup-failed", err: String(err) }));
+  } finally {
+    await pool.end();
   }
+  process.exit(0);
 }
 
-const backupIntervalMins = parseBackupIntervalMins(process.env.MSTACK_BACKUP_INTERVAL_MINS);
-if (backupIntervalMins > 0) {
-  const backupDir = (process.env.MSTACK_BACKUP_DIR ?? "").trim() || join(dirname(dbPath), "backups");
-  const parsedKeep = Number.parseInt((process.env.MSTACK_BACKUP_KEEP ?? "").trim(), 10);
-  const backupKeep = Number.isFinite(parsedKeep) && parsedKeep > 0 ? parsedKeep : 48;
-  const intervalMs = backupIntervalMins * 60_000;
-  const latestPath = join(backupDir, "auth-latest.db");
-  let initialDelayMs = 5_000;
-  if (existsSync(latestPath)) {
-    try {
-      const ageMs = Date.now() - statSync(latestPath).mtimeMs;
-      if (ageMs >= 0 && ageMs < intervalMs) {
-        initialDelayMs = Math.max(5_000, intervalMs - ageMs);
-      }
-    } catch {
-      // keep 5s initial delay
-    }
-  }
-  console.log(
-    JSON.stringify({
-      level: "info",
-      msg: "backup-worker-enabled",
-      dir: backupDir,
-      intervalMins: backupIntervalMins,
-      keep: backupKeep,
-    }),
-  );
-  backupStartTimer = setTimeout(() => {
-    runAuthBackupOnce(backupDir, backupKeep);
-    backupIntervalTimer = setInterval(() => runAuthBackupOnce(backupDir, backupKeep), intervalMs);
-    backupIntervalTimer.unref?.();
-  }, initialDelayMs);
-  backupStartTimer.unref?.();
+const { rows: [schema] } = await pool.query(
+  "SELECT has_schema_privilege(current_schema(), 'CREATE') AS writable"
+);
+if (schema.writable === null || (schema.writable && process.env.MSTACK_ALLOW_DDL !== "1")) {
+  throw new Error("Use a restricted runtime role with access to the Auth schema");
 }
+auth = betterAuth(authOptions);
+await auth.$context;
+await syncHubResources();
+const hubSyncTimer = hubUrl && hubSecret ? setInterval(syncHubResources, 30_000) : null;
+hubSyncTimer?.unref?.();
 
 const authHandler = toNodeHandler(auth);
 
@@ -329,7 +253,7 @@ function serveAuthSpa(pathname, res) {
   const candidate = rel ? resolve(webDir, rel) : indexPath;
   if (
     rel &&
-    candidate.startsWith(webDir) &&
+    candidate.startsWith(`${webDir}${sep}`) &&
     existsSync(candidate) &&
     statSync(candidate).isFile()
   ) {
@@ -360,60 +284,73 @@ function serveAuthSpa(pathname, res) {
   res.end(readFileSync(indexPath));
 }
 
-function allowedLogoutOrigins() {
-  const origins = new Set();
-  const addUrl = (raw) => {
-    if (!raw || typeof raw !== "string") return;
-    try {
-      const u = new URL(raw.trim());
-      if (u.protocol === "http:" || u.protocol === "https:") {
-        origins.add(u.origin);
-      }
-    } catch {
-      // ignore invalid URLs
+function addAllowedOrigin(origins, raw) {
+  if (!raw || typeof raw !== "string") return;
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol === "http:" || u.protocol === "https:") {
+      origins.add(u.origin);
     }
-  };
-  addUrl(authUrl);
-  addUrl(hubUrl);
-  for (const r of resources) addUrl(r);
+  } catch {
+    // ignore invalid URLs
+  }
+}
 
-  // Also allow origins of dynamically registered OAuth clients (e.g. Hub & SPA apps).
-  for (const [table, col] of [
-    ["oauthClient", "redirectUris"],
-    ["oauthApplication", "redirectURLs"],
-    ["oauthApplication", "redirectUrls"],
-  ]) {
+function addAllowedUrls(origins, value) {
+  if (Array.isArray(value)) {
+    for (const item of value) addAllowedOrigin(origins, item);
+    return;
+  }
+  if (typeof value !== "string" || !value.trim()) return;
+  if (value.trim().startsWith("[")) {
     try {
-      const rows = db.prepare(`SELECT ${col} AS urls FROM ${table}`).all();
-      for (const row of rows) {
-        const raw = row?.urls;
-        if (!raw || typeof raw !== "string") continue;
-        if (raw.trim().startsWith("[")) {
-          try {
-            const arr = JSON.parse(raw);
-            if (Array.isArray(arr)) arr.forEach(addUrl);
-          } catch {
-            // ignore malformed JSON
-          }
-        } else {
-          raw.split(",").forEach(addUrl);
-        }
+      const arr = JSON.parse(value);
+      if (Array.isArray(arr)) {
+        for (const item of arr) addAllowedOrigin(origins, item);
+        return;
       }
     } catch {
-      // table/column may not exist in this schema version
+      // ignore malformed JSON
     }
+  }
+  for (const item of value.split(",")) addAllowedOrigin(origins, item);
+}
+
+async function allowedLogoutOrigins() {
+  const origins = new Set();
+  addAllowedOrigin(origins, authUrl);
+  addAllowedOrigin(origins, hubUrl);
+  for (const r of resources) addAllowedOrigin(origins, r);
+
+  // Also allow origins of active dynamically registered OAuth clients (e.g. Hub & SPA apps).
+  try {
+    const { rows } = await pool.query(
+      `SELECT "redirectUris", "postLogoutRedirectUris"
+       FROM "oauthClient"
+       WHERE COALESCE("disabled", false) = false`,
+    );
+    for (const row of rows) {
+      addAllowedUrls(origins, row.redirectUris);
+      addAllowedUrls(origins, row.postLogoutRedirectUris);
+    }
+  } catch (err) {
+    console.warn(
+      JSON.stringify({ level: "warn", msg: "logout-origins-query-failed", err: String(err) }),
+    );
   }
   return origins;
 }
 
-function safeLogoutRedirect(raw) {
+async function safeLogoutRedirect(raw) {
   const fallback = `${authUrl}/sign-in`;
   if (!raw || typeof raw !== "string") return fallback;
   try {
     const parsed = new URL(raw);
     if (
       (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      allowedLogoutOrigins().has(parsed.origin)
+      !parsed.username &&
+      !parsed.password &&
+      (await allowedLogoutOrigins()).has(parsed.origin)
     ) {
       return parsed.toString();
     }
@@ -424,118 +361,142 @@ function safeLogoutRedirect(raw) {
 }
 
 const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? "/", authUrl);
+  try {
+    const url = new URL(req.url ?? "/", authUrl);
 
-  if (url.pathname === "/health") {
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, mode: authMode, providers: authProviders }));
-    return;
-  }
-
-  if (url.pathname === "/logout" && (req.method === "GET" || req.method === "POST")) {
-    const target = safeLogoutRedirect(url.searchParams.get("redirect"));
-    const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) {
-      if (typeof v === "string") headers.set(k, v);
-      else if (Array.isArray(v)) headers.set(k, v.join(", "));
-    }
-    // Ensure Better Auth origin check passes for same-host browser logout navigations.
-    headers.set("origin", new URL(authUrl).origin);
-
-    let setCookies = [];
-    try {
-      const signOutRes = await auth.api.signOut({ headers, asResponse: true });
-      if (signOutRes?.headers) {
-        if (typeof signOutRes.headers.getSetCookie === "function") {
-          setCookies = signOutRes.headers.getSetCookie();
-        } else {
-          const single = signOutRes.headers.get("set-cookie");
-          if (single) setCookies = [single];
-        }
+    if (url.pathname === "/health") {
+      try {
+        await pool.query("SELECT 1");
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true, mode: authMode, providers: authProviders }));
+      } catch (err) {
+        console.warn(
+          JSON.stringify({ level: "warn", msg: "health-db-check-failed", err: String(err) }),
+        );
+        res.writeHead(503, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: false }));
       }
-    } catch (err) {
-      console.warn(JSON.stringify({ level: "warn", msg: "logout-signout-failed", err: String(err) }));
+      return;
     }
 
-    const outHeaders = {
-      location: target,
-      "cache-control": "no-store",
-    };
-    if (setCookies.length > 0) {
-      outHeaders["set-cookie"] = setCookies;
+    if (url.pathname === "/logout" && (req.method === "GET" || req.method === "POST")) {
+      const target = await safeLogoutRedirect(url.searchParams.get("redirect"));
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (typeof v === "string") headers.set(k, v);
+        else if (Array.isArray(v)) headers.set(k, v.join(", "));
+      }
+      // Ensure Better Auth origin check passes for same-host browser logout navigations.
+      headers.set("origin", new URL(authUrl).origin);
+
+      let setCookies = [];
+      try {
+        const signOutRes = await auth.api.signOut({ headers, asResponse: true });
+        if (signOutRes?.headers) {
+          if (typeof signOutRes.headers.getSetCookie === "function") {
+            setCookies = signOutRes.headers.getSetCookie();
+          } else {
+            const single = signOutRes.headers.get("set-cookie");
+            if (single) setCookies = [single];
+          }
+        }
+      } catch (err) {
+        console.warn(
+          JSON.stringify({ level: "warn", msg: "logout-signout-failed", err: String(err) }),
+        );
+      }
+
+      const outHeaders = {
+        location: target,
+        "cache-control": "no-store",
+      };
+      if (setCookies.length > 0) {
+        outHeaders["set-cookie"] = setCookies;
+      }
+      res.writeHead(302, outHeaders);
+      res.end();
+      return;
     }
-    res.writeHead(302, outHeaders);
-    res.end();
-    return;
-  }
 
-  if (url.pathname === "/api/auth-ui-config") {
-    res.writeHead(200, {
-      "content-type": "application/json",
-      "cache-control": "no-store",
-    });
-    res.end(JSON.stringify({ brand, providers: authProviders }));
-    return;
-  }
+    if (url.pathname === "/api/auth-ui-config") {
+      res.writeHead(200, {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+      });
+      res.end(JSON.stringify({ brand, providers: authProviders }));
+      return;
+    }
 
-  if (url.pathname === "/theme.css") {
-    const css =
-      themeCssPath && existsSync(themeCssPath) && statSync(themeCssPath).isFile()
-        ? readFileSync(themeCssPath)
-        : "/* default theme */\n";
-    res.writeHead(200, {
-      "content-type": "text/css; charset=utf-8",
-      "cache-control": "no-cache",
-      "x-content-type-options": "nosniff",
-    });
-    res.end(css);
-    return;
-  }
+    if (url.pathname === "/theme.css") {
+      const css =
+        themeCssPath && existsSync(themeCssPath) && statSync(themeCssPath).isFile()
+          ? readFileSync(themeCssPath)
+          : "/* default theme */\n";
+      res.writeHead(200, {
+        "content-type": "text/css; charset=utf-8",
+        "cache-control": "no-cache",
+        "x-content-type-options": "nosniff",
+      });
+      res.end(css);
+      return;
+    }
 
-  if (
-    url.pathname === "/.well-known/oauth-authorization-server/api/auth" ||
-    url.pathname === "/.well-known/oauth-authorization-server"
-  ) {
-    const meta = await auth.api.getOAuthServerConfig();
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify(meta));
-    return;
-  }
+    if (
+      url.pathname === "/.well-known/oauth-authorization-server/api/auth" ||
+      url.pathname === "/.well-known/oauth-authorization-server"
+    ) {
+      const meta = await auth.api.getOAuthServerConfig();
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(meta));
+      return;
+    }
 
-  if (url.pathname === "/.well-known/agent-configuration") {
-    const cfg = await auth.api.getAgentConfiguration();
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify(cfg));
-    return;
-  }
+    if (url.pathname === "/.well-known/agent-configuration") {
+      const cfg = await auth.api.getAgentConfiguration();
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(cfg));
+      return;
+    }
 
-  if (url.pathname.startsWith("/api/auth")) {
-    return authHandler(req, res);
-  }
+    if (url.pathname.startsWith("/api/auth")) {
+      return await authHandler(req, res);
+    }
 
-  if (req.method === "GET" || req.method === "HEAD") {
-    serveAuthSpa(url.pathname, res);
-    return;
-  }
+    if (req.method === "GET" || req.method === "HEAD") {
+      serveAuthSpa(url.pathname, res);
+      return;
+    }
 
-  res.writeHead(404);
-  res.end("not found");
+    res.writeHead(404);
+    res.end("not found");
+  } catch (err) {
+    console.error(JSON.stringify({ level: "error", msg: "request-failed", err: String(err) }));
+    if (!res.headersSent) {
+      res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "internal_server_error" }));
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  }
 });
 
 server.listen(port, "0.0.0.0", () => {
-  console.log(JSON.stringify({ level: "info", msg: "listening", port, authUrl }));
+  const addr = server.address();
+  const listeningPort = typeof addr === "object" && addr ? addr.port : port;
+  console.log(JSON.stringify({ level: "info", msg: "listening", port: listeningPort, authUrl }));
 });
 
+let shuttingDown = false;
 const shutdown = (signal) => {
+  if (shuttingDown) return;
   shuttingDown = true;
   if (hubSyncTimer) clearInterval(hubSyncTimer);
-  if (backupStartTimer) clearTimeout(backupStartTimer);
-  if (backupIntervalTimer) clearInterval(backupIntervalTimer);
   console.log(JSON.stringify({ level: "info", msg: "shutting down", signal }));
-  server.close(() => {
-    db.close();
+  server.close(async () => {
+    await pool.end().catch(() => {});
     process.exit(0);
   });
+  server.closeIdleConnections();
 };
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));

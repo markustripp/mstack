@@ -6,19 +6,18 @@ services:
     environment:
       PORT: "3081"
       AUTH_URL: "https://auth.example.com"
-      AUTH_DB_PATH: "/data/auth.db"
+      DATABASE_URL: ${AUTH_DATABASE_URL:?Set AUTH_DATABASE_URL}
       MCP_RESOURCES: "https://service.example.com/mcp"
       EMAIL_FROM: "${EMAIL_FROM}"
       RESEND_API_KEY: "${RESEND_API_KEY}"
       BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET}"
-    volumes:
-      - auth-data:/data
 
   service:
     image: ghcr.io/your-org/my-service:latest
     x-ports:
       - service.example.com:3080/https
     environment:
+      DATABASE_URL: ${SERVICE_DATABASE_URL:?Set SERVICE_DATABASE_URL}
       HOST: "0.0.0.0"
       PORT: "3080"
       MSTACK_URL: "https://service.example.com"
@@ -31,5 +30,4 @@ services:
       - service-data:/data
 
 volumes:
-  auth-data:
   service-data:
