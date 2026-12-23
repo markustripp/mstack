@@ -1,11 +1,21 @@
 # mstack
 
+Build a business capability once and make it available to people and agents. A web app, a chat assistant and a scheduled workflow can all ask the same service whether an image is licensed for print. The service checks the caller’s permissions and applies the same rules each time.
+
+[![AI Architecture. People and triggers use apps, AI assistants and workflows to call internal and external MCP services.](docs/ai-architecture.svg)](docs/ai-architecture.svg)
+
+## Inside an mstack service
+
 Build independent Rust MCP services. Start with the [notes service](services/template). Copy the [modules](registry) you need, own the code and track updates in [mstack.json](mstack.json).
+
+[![Rust serves MCP tools and the internal web app. Each service uses a PostgreSQL 19 schema and separate logins for migrations and runtime.](docs/mstack.svg)](docs/mstack.svg)
+
+[All architecture diagrams](https://mstack.mext.at/#architecture) · [Download the Excalidraw source](https://mstack.mext.at/diagrams/ai-architecture.excalidraw)
 
 ## Design
 
 - **Standards first.** Use MCP, the Rust SDK (`rmcp`) and native client features. Add custom code only for a proven gap.
-- **One service, one schema.** Rust serves the tools and optional Vite UI. Each environment runs one PostgreSQL 19 instance (dedicated databases for Auth and Hub; dedicated schemas and roles in the `apps` database for services), keeping the same app runnable locally in Docker and on Uncloud.
+- **One service, one schema.** Rust serves the tools and optional Vite UI. In a full environment, one PostgreSQL 19 instance hosts three databases. Auth and Hub each have their own database. Services use separate schemas and roles in `apps`.
 - **Keep work close to its data.** The service runs local jobs. The calling agent coordinates work across services. Measure before adding infrastructure.
 
 ## Try a UI idea
