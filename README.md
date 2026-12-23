@@ -9,6 +9,7 @@
 ## Why mstack?
 
 - **One service for humans and agents.** Your internal web UI, Claude/ChatGPT, and automated workflows call the same MCP tools with the same permissions and audit logs.
+- **EU data sovereignty & full control.** Host every app, auth server, and PostgreSQL database on your own EU or on-premise servers — built for GDPR and independence from the US CLOUD Act. Pair with self-hosted or EU AI inference (e.g. Hetzner in Germany) for a 100% independent AI stack.
 - **Own the code, no black-box framework.** Copy modules from [`registry/`](registry) into your service and track updates via [`mstack.json`](mstack.json) (shadcn-style).
 - **Isolated and zero-PII by design.** One container and one PostgreSQL schema per service. Services verify OAuth 2.1 JWTs and identify callers by `(iss, sub)` — no emails or PII in app databases.
 - **Simple self-hosted operations.** Run lean Rust containers on Linux hosts with Uncloud (automatic Caddy HTTPS, WireGuard mesh, zero-downtime deploys).
