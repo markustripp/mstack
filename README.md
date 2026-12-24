@@ -8,6 +8,7 @@
 
 ## Why mstack?
 
+- **Every consequential action must be attributable, explainable and verifiable.** Services record tool calls. Workflows should link decisions and approvals to confirmed results.
 - **One service for humans and agents.** Your internal web UI, Claude/ChatGPT, and automated workflows call the same MCP tools with the same permissions and audit logs.
 - **EU data sovereignty & full control.** Host every app, auth server, and PostgreSQL database on your own EU or on-premise servers — built for GDPR and independence from the US CLOUD Act. Pair with self-hosted or EU AI inference (e.g. Hetzner in Germany) for a 100% independent AI stack.
 - **Own the code, no black-box framework.** Copy modules from [`registry/`](registry) into your service and track updates via [`mstack.json`](mstack.json) (shadcn-style).
@@ -33,7 +34,9 @@ Start from [`services/template`](services/template) and keep each capability as 
 
 - **CI/CD:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `cargo fmt`, `clippy`, `cargo test`, Vite builds, and smoke tests, then pushes multi-arch images to GHCR.
 - **Safe Uncloud deploys:** Back up PostgreSQL and `/data` with [`infra/postgres/backup.sh`](infra/postgres/backup.sh), run `--migrate` with the deployment role, then `uc deploy` with the restricted runtime role.
-- **Continuous security:** Daily [`cve-radar.yml`](infra/ci/cve-radar.yml) (`cargo audit`, `npm audit`, Trivy), [`mstack-sync`](skills/mstack-sync/SKILL.md) to roll out `registry/` fixes across repos via `mstack.json`, and `unattended-upgrades` on hosts.
+- [Daily security checks](.github/workflows/security.yml) scan lockfiles, Auth and PostgreSQL images. Trivy reports high and critical findings with and without a listed fix. [Dependabot](.github/dependabot.yml) proposes weekly updates. Enable Dependabot alerts and security updates separately in GitHub for advisory-driven PRs.
+- On Linux, run `docker ps -q | xargs -r docker inspect --format '{{.Name}} {{.Config.Image}} {{.Image}}'` to see which images are running. Use `docker image inspect --format '{{json .RepoDigests}}' IMAGE_ID` on that host to compare registry digests with release pins. Locally built images require a separate build record.
+- [mstack-sync](skills/mstack-sync/SKILL.md) checks copied modules against the registry. Review differences before applying fixes.
 
 [All architecture diagrams](https://mstack.mext.at/#architecture) · [Download Excalidraw source](https://mstack.mext.at/diagrams/ai-architecture.excalidraw)
 
@@ -65,7 +68,7 @@ Edit `team-overview/src/App.tsx` and preview with `npm run dev`. See [`skills/ms
 - **Provision PostgreSQL on an Uncloud host:** Run `infra/postgres/provision.sh auth hub my_app` as root. It starts private PostgreSQL 19 on the `uncloud` network and writes separate `migrate_*.env` and `runtime_*.env` files to `/etc/mstack-postgres`.
 - **Backups & restore checks:** Schedule `infra/postgres/backup.sh` on the host and verify recovery with `infra/postgres/check-restore.sh <backup-dir>`.
 - **Connect to `mstack-hub`:** Set `MSTACK_HUB_URL` and a shared `MSTACK_HUB_SECRET` on Auth and Hub, and configure `AUTH_ISSUERS` on each service.
-- **Enable Microsoft Entra ID:** Register a single-tenant Web app (`<AUTH_URL>/api/auth/callback/microsoft`), set `MICROSOFT_TENANT_ID`, `MICROSOFT_CLIENT_ID`, and `MICROSOFT_CLIENT_SECRET` on Auth, and disable demo mode. Add `AUTH_DISABLE_MAGIC_LINK=true` for SSO-only sign-in.
+- **Enable Microsoft Entra ID:** Register a single-tenant Web app (`<AUTH_URL>/api/auth/callback/microsoft`), set `MICROSOFT_TENANT_ID` (directory GUID), `MICROSOFT_CLIENT_ID`, and `MICROSOFT_CLIENT_SECRET` on Auth, and disable demo mode. Add `AUTH_DISABLE_MAGIC_LINK=true` for SSO-only sign-in.
 
 ## Agent skills
 

@@ -16,7 +16,7 @@ Use this skill when a CVE drops (OS, Caddy, Rust crates, PostgreSQL / SQLx, Bett
 
 ## Part B: Propagating `registry/` Fixes (shadcn-style)
 
-1. Read `mstack.json` in `markustripp/mstack` and compare module versions against `<app>/mstack.json`.
+1. From the mstack checkout, run `python3 .github/check-kit.py . <app> [<app> ...]`. Check the registry commit, module versions and copied files. Review any local changes before updating.
 2. For each outdated module (especially `auth` and `core`):
    - Diff `registry/<module>/*` against `<app>/src/kit/*`.
    - Apply the upstream fix cleanly while preserving app-specific edits.

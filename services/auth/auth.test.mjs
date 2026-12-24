@@ -101,6 +101,22 @@ test("fails fast when DATABASE_URL is missing", async () => {
   );
 });
 
+test("incomplete or shared Entra tenants never enable sign-in", async () => {
+  for (const tenant of ["", "common", "organizations", "consumers"]) {
+    await assert.rejects(
+      execFileAsync(process.execPath, [serverPath], {
+        env: {
+          DATABASE_URL: "postgres://localhost:1/test",
+          MICROSOFT_CLIENT_ID: "fixture",
+          MICROSOFT_CLIENT_SECRET: "fixture",
+          MICROSOFT_TENANT_ID: tenant,
+        },
+      }),
+      (err) => /single MICROSOFT_TENANT_ID/.test(err.stderr),
+    );
+  }
+});
+
 test(
   "migrates via --migrate, runs under a restricted PostgreSQL role without DDL, and completes MCP, Agent Auth, and safe logout flows",
   { skip: !testDatabaseUrl ? "TEST_DATABASE_URL is not set" : false },

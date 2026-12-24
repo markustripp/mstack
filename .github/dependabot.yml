@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: "/services/template"
+    schedule: {interval: weekly}
+  - package-ecosystem: npm
+    directories: ["/services/auth", "/services/auth/web", "/services/template/web"]
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directories: ["/services/auth", "/services/template"]
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: {interval: weekly}

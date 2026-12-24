@@ -5,7 +5,7 @@ description: Source-first security audit for mstack Rust MCP services using trus
 
 # mstack-audit
 
-Use this skill to find logic and security bugs in service code (complementing `cve-radar`, which only checks third-party dependencies).
+Use this skill to find logic and security bugs in service code (complementing the daily dependency scan).
 
 For deep pre-release audits on large codebases, pair with `cloudflare/security-audit-skill`.
 

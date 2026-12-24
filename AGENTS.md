@@ -5,6 +5,7 @@ This repo is an agent-first kit for building, deploying, and patching single-ten
 ## Philosophy
 
 - **Standards first.** Check MCP, installed SDKs and client features before writing custom code. Wait for upstream support when the use case allows it. Measure before adding infrastructure.
+- **Every consequential action must be attributable, explainable and verifiable.** Record the caller, authority, target and outcome. Workflows link the decision and approval to the actual effect. Keep secrets, personal details and raw prompts out of logs.
 - **Simple first.** Plain functions and structs. Add a trait or generic only when a second implementation exists.
 - **Copy, own, adapt.** Never publish `mstack` as a black-box framework crate. Copy modules from `registry/` into `<app>/src/kit/` and record their versions in `<app>/mstack.json`.
 - **Single-tenant by default.** One container and its own PostgreSQL 19 database or schema/role per service/project (per-environment single instance: Auth and Hub use dedicated databases; app services use dedicated schemas and roles in the `apps` database). Routes are `/mcp` and `/health` (no `tenant_id`, no `project_id`).
@@ -20,7 +21,7 @@ This repo is an agent-first kit for building, deploying, and patching single-ten
 - `mstack.json` — Module versions, target paths, and required Cargo dependencies.
 - `services/template/` — Compilable reference service embedding all `registry/` modules, `web/` (Vite + Tailwind v4 + `shadcn/ui` `--base ui-sdk` SPA with Dune ESLint guardrails), and `scripts/smoke.mjs`.
 - `services/auth/` — Better Auth server (Node 26 + `pg`, embedded Vite + `shadcn/ui` SPA in `web/`, Magic Link default, `@better-auth/mcp`, `@better-auth/cimd`, `@better-auth/agent-auth`).
-- `infra/` — Uncloud Compose templates, PostgreSQL backup script (`infra/postgres/backup.sh`), agent-first observability (OpenObserve on Rust + DataFusion with built-in MCP server, Vector, Beszel), provider helpers (`providers/hetzner/`), and Blacksmith CI / CVE radar workflows.
+- `infra/` — Uncloud Compose templates, PostgreSQL backup script (`infra/postgres/backup.sh`), agent-first observability (OpenObserve on Rust + DataFusion with built-in MCP server, Vector, Beszel), provider helpers (`providers/hetzner/`), and CI templates. The daily scan runs from `.github/workflows/security.yml`.
 - `skills/` — Executable agent playbooks:
   - `skills/mstack-prototype/SKILL.md` — Start a local Business App with synthetic data.
   - `skills/mstack-init/SKILL.md` — Scaffold a new MCP service.

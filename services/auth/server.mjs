@@ -47,9 +47,13 @@ const issuerUrl = `${authUrl}/api/auth`;
 
 const microsoftClientId = (process.env.MICROSOFT_CLIENT_ID ?? "").trim();
 const microsoftClientSecret = (process.env.MICROSOFT_CLIENT_SECRET ?? "").trim();
-const microsoftTenantId = (process.env.MICROSOFT_TENANT_ID ?? "common").trim() || "common";
+const microsoftTenantId = (process.env.MICROSOFT_TENANT_ID ?? "").trim();
 const microsoftPrompt = (process.env.MICROSOFT_PROMPT ?? "select_account").trim() || "select_account";
-const microsoftEnabled = Boolean(microsoftClientId && microsoftClientSecret);
+const microsoftEnabled = Boolean(microsoftClientId || microsoftClientSecret || microsoftTenantId);
+if (microsoftEnabled && (!microsoftClientId || !microsoftClientSecret ||
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(microsoftTenantId))) {
+  throw new Error("Entra requires MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET and a single MICROSOFT_TENANT_ID (GUID)");
+}
 const disableMagicLink = /^(1|true|yes)$/i.test((process.env.AUTH_DISABLE_MAGIC_LINK ?? "").trim());
 // Fail-safe: never disable magic-link if no enterprise SSO provider is configured.
 const magicLinkEnabled = !disableMagicLink || !microsoftEnabled;
