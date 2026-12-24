@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run on the Docker host. Keep a complete backup until the next one is verified.
 set -euo pipefail
+# Keep docker exec -i from consuming the caller's remaining SSH commands.
+exec </dev/null
 umask 077
 dir=${MSTACK_BACKUP_DIR:-/var/backups/mstack-postgres}
 container=${MSTACK_PG_CONTAINER:-mstack-postgres}
