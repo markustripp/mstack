@@ -1,0 +1,59 @@
+name: mstack-audit
+x-service: &service
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: local
+services:
+  openobserve:
+    <<: *service
+    image: public.ecr.aws/zinclabs/openobserve@sha256:8a7a4e2ea1b7e5ca8b38291e16921ac6c141c2f7370ce45b00e0eb8225c048b9 # v1.3.0
+    environment:
+      ZO_DATA_DIR: /data
+      ZO_TELEMETRY: "false"
+      ZO_MMDB_DISABLE_DOWNLOAD: "true"
+      ZO_MODEL_PRICING_ENABLED: "false"
+      ZO_COMPACT_DATA_RETENTION_DAYS: ${AUDIT_DAYS:-30}
+      LANG: C.UTF-8
+    volumes:
+      - data:/data
+      - ./admin.env:/.env:ro
+    mem_limit: 1g
+  docker-logs:
+    <<: *service
+    network_mode: none
+    build:
+      dockerfile_inline: |
+        FROM haproxy@sha256:eb760ad68bff4bef110822057c299adf13919dcf21bcd4883e16516e8c7f9388
+        USER 0:0
+        RUN apk upgrade --no-cache busybox busybox-binsh ssl_client
+    read_only: true
+    mem_limit: 64m
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - socket:/run/relay
+  vector:
+    <<: *service
+    depends_on: [docker-logs, openobserve]
+    build:
+      dockerfile_inline: |
+        FROM timberio/vector@sha256:27d3b143120b514d456d5bb0efbce544971321cbefe158c57995506fe45608c7
+        USER 0:0
+        RUN apk upgrade --no-cache busybox busybox-binsh ssl_client
+    command: ["--config", "/etc/vector/vector.toml"]
+    read_only: true
+    mem_limit: 192m
+    volumes:
+      - ./writer.json:/etc/vector/writer.json:ro
+      - ./vector.toml:/etc/vector/vector.toml:ro
+      - socket:/run/relay:ro
+      - queue:/var/lib/vector
+networks:
+  default:
+    internal: true
+volumes:
+  socket:
+  queue:
+  data:

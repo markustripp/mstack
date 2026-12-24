@@ -1,0 +1,40 @@
+[secret.writer]
+type = "file"
+path = "/etc/vector/writer.json"
+
+[sources.apps]
+type = "docker_logs"
+docker_host = "unix:///run/relay/docker.sock"
+include_containers = ["SECRET[writer.prefix]"]
+include_labels = ["uncloud.service.name"]
+
+[transforms.audit]
+type = "remap"
+inputs = ["apps"]
+drop_on_error = true
+source = '''
+  service = .label."uncloud.service.name"
+  event, err = parse_json(.message)
+  if err != null || !is_object(event) { abort }
+  . = object!(event)
+  if .target != "mstack::audit" || !includes(["mcp.tool.call", "mcp.auth.denied"], .event_type) { abort }
+  . = filter(.) -> |key, _value| {
+    includes(["timestamp", "event_type", "event_id", "trace_id", "span_id", "parent_span_id",
+      "actor_iss", "actor_sub", "actor_role", "client_id", "tool_name", "access_kind",
+      "args_hash", "decision", "approval_mode", "status", "duration_ms"], key)
+  }
+  .service = string!(service)
+'''
+
+[sinks.openobserve]
+type = "http"
+inputs = ["audit"]
+uri = "http://openobserve:5080/api/default/mstack_audit/_json"
+encoding.codec = "json"
+auth.strategy = "basic"
+auth.user = "default"
+auth.password = "SECRET[writer.token]"
+batch.timeout_secs = 1
+buffer.type = "disk"
+buffer.max_size = 300000000
+buffer.when_full = "block"
