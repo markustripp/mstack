@@ -12,7 +12,7 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/* \
   && npm ci --omit=dev --no-audit --no-fund \
   && rm -rf /root/.npm /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
-COPY server.mjs hub-resources.mjs ./
+COPY server.mjs hub-resources.mjs sign-in-email.mjs ./
 COPY --from=web /web/dist /app/web
 RUN chown -R node:node /app
 USER node

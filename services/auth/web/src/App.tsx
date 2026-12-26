@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Check, Mail, Moon, ShieldCheck, Sun } from "lucide-react";
+import { ArrowLeftRight, Blocks, ChevronRight, Eye, KeyRound, Mail, Moon, RefreshCw, Server, ShieldCheck, Sun, UserRound } from "lucide-react";
 
-import { getAuthUiConfig, requestMagicLink, signInWithSocial, submitConsent } from "@/api/auth";
+import { getAuthUiConfig, getClientName, getConsentAccount, requestMagicLink, signInWithSocial, submitConsent } from "@/api/auth";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -181,115 +181,142 @@ function SignInView({ brand, providers }: { brand: string; providers: string[] }
       )}
 
       <p className="text-center text-xs text-muted-foreground">
-        Zero-PII OAuth 2.1 tokens · Connected services only receive your anonymous ID
+        Only continue if you started this sign-in.
       </p>
     </div>
   );
 }
 
+const permissions: Record<string, string> = {
+  openid: "Confirm your identity and sign you in.",
+  offline_access: "Stay connected when you’re away.",
+  email: "Read your email address and verification status.",
+  profile: "Read your name and profile picture.",
+};
+
 function ConsentView({ brand }: { brand: string }) {
   const params = new URLSearchParams(window.location.search);
-  const redirectUri = params.get("redirect_uri") ?? "";
-  const resource = params.get("resource") ?? "";
-  const scopes = (params.get("scope") ?? "openid offline_access").split(/\s+/).filter(Boolean);
-
-  let appHost = "Connected application";
-  try {
-    if (redirectUri) appHost = new URL(redirectUri).host;
-  } catch {
-    // keep default label
-  }
-
-  let resourceLabel = resource;
-  try {
-    if (resource) {
-      const u = new URL(resource);
-      resourceLabel = `${u.host}${u.pathname}`;
-    }
-  } catch {
-    // keep raw value
-  }
-
+  const clientId = params.get("client_id") ?? "";
+  const redirect = params.get("redirect_uri") ?? "";
+  const resources = params.getAll("resource");
+  const scopes = (params.get("scope") ?? "").split(/\s+/).filter(Boolean);
+  const claims = Object.keys(JSON.parse(params.get("claims") || "{}")?.userinfo ?? {});
+  const host = URL.parse(redirect)?.host;
+  const clientUrl = URL.parse(clientId);
+  const account = useQuery({ queryKey: ["account"], queryFn: getConsentAccount, retry: false });
+  const client = useQuery({
+    queryKey: ["client", clientId],
+    queryFn: () => getClientName(clientId),
+    enabled: !!clientId,
+    retry: false,
+  });
+  const user = account.data;
+  const name = user?.name || user?.email;
   const mutation = useMutation({
-    mutationFn: (accept: boolean) => submitConsent(accept, window.location.search.slice(1)),
-    onSuccess: (redirectUrl) => {
-      window.location.assign(redirectUrl);
+    mutationFn: async (accept: boolean) => {
+      if (accept && (!user?.id || (await getConsentAccount())?.id !== user.id)) {
+        throw new Error("Your account changed. Reload this page to review access again.");
+      }
+      return submitConsent(accept, window.location.search.slice(1));
     },
+    onSuccess: (redirectUrl) => window.location.assign(redirectUrl),
   });
 
-  const errorMessage = mutation.error instanceof Error ? mutation.error.message : "";
-
   return (
-    <div className="flex w-full max-w-[400px] flex-col gap-6">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg border bg-card">
-          <ShieldCheck className="h-5 w-5" />
+    <div className="grid w-full max-w-[860px] overflow-hidden rounded-xl border bg-background text-sm [overflow-wrap:anywhere] md:grid-cols-[39%_1fr]">
+      <section className="min-w-0 space-y-5 p-5 md:p-7">
+        <div className="flex items-center gap-3" aria-hidden="true">
+          <span className="grid size-12 place-items-center rounded-full border bg-muted/50">
+            <Blocks className="size-6" />
+          </span>
+          <ArrowLeftRight className="size-4 text-muted-foreground" />
+          <span className="grid size-12 place-items-center rounded-full border bg-muted font-semibold">
+            {name ? name[0].toUpperCase() : <UserRound className="size-5" />}
+          </span>
         </div>
-        <h1 className="text-lg font-semibold tracking-tight">Authorize {appHost}</h1>
-        <p className="text-sm text-muted-foreground">Review access requested via {brand} Auth.</p>
-      </div>
-
-      <Card className="flex flex-col gap-4 p-6">
-        <div className="space-y-2 rounded-md border bg-background/50 p-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">Application</span>
-            <span className="font-mono font-medium">{appHost}</span>
-          </div>
-          {resourceLabel && (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">MCP Service</span>
-              <span className="truncate font-mono font-medium">{resourceLabel}</span>
+        <div className="space-y-3">
+          <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance">
+            <bdi>{client.data || host || "An application"}</bdi> is requesting access to your {brand} account
+          </h1>
+          <p className="leading-relaxed text-muted-foreground">
+            {client.data && <>The app provided its own name. </>}
+            {clientUrl?.protocol === "https:" && <>Request from <strong className="text-foreground">{clientUrl.host}</strong>. </>}
+            You’ll return to <strong className="font-medium text-foreground"><bdi>{host || redirect}</bdi></strong>.
+            Only continue if you trust this app.
+          </p>
+        </div>
+        <div className="rounded-lg border bg-muted/50 px-3 py-2.5">
+          <p className="text-xs text-muted-foreground">Signed in as</p>
+          {user ? (
+            <div className="mt-1">
+              <p className="font-medium">{name}</p>
+              {user.email !== name && <p className="text-muted-foreground">{user.email}</p>}
             </div>
+          ) : (
+            <p role="status">{account.isPending ? "Loading account…" : "Account unavailable. Restart sign-in."}</p>
           )}
         </div>
+      </section>
 
-        <ul className="space-y-2 text-xs text-muted-foreground">
-          <li className="flex items-start gap-2">
-            <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground" />
-            <span>
-              Verify your anonymous account ID (<code>sub</code>) — your email is not shared.
-            </span>
-          </li>
-          {scopes.includes("offline_access") && (
-            <li className="flex items-start gap-2">
-              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground" />
-              <span>Keep your session active without signing in again every hour.</span>
-            </li>
-          )}
-        </ul>
-
-        {errorMessage && (
-          <div
-            role="alert"
-            className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-          >
-            {errorMessage}
+      <section className="flex min-w-0 flex-col divide-y border-t bg-muted/25 md:border-t-0 md:border-l">
+        {(scopes.length > 0 || claims.length > 0) && (
+          <div className="space-y-4 p-5 md:p-6">
+            <h2 className="text-muted-foreground">Account permissions</h2>
+            {scopes.map((scope) => {
+              const Icon = scope === "openid" ? KeyRound : scope === "offline_access" ? RefreshCw : Eye;
+              return (
+                <div key={scope} className="flex items-start gap-3">
+                  <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <span>{Object.hasOwn(permissions, scope) ? permissions[scope] : scope}</span>
+                </div>
+              );
+            })}
+            {claims.length > 0 && (
+              <div className="flex items-start gap-3">
+                <Eye className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <span>Read these account fields: {claims.join(", ")}</span>
+              </div>
+            )}
           </div>
         )}
-
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            disabled={mutation.isPending}
-            onClick={() => mutation.mutate(true)}
-            className="flex-1"
-          >
-            {mutation.isPending ? "Authorizing…" : "Approve access"}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={mutation.isPending}
-            onClick={() => mutation.mutate(false)}
-          >
-            Cancel
-          </Button>
+        {resources.length > 0 && (
+          <div className="space-y-3 p-5 md:p-6">
+            <h2 className="text-muted-foreground">MCP access</h2>
+            {resources.map((resource) => (
+              <div key={resource} className="flex items-start gap-3">
+                <Server className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <div>
+                  <p className="font-medium"><bdi>{resource}</bdi></p>
+                  <p className="mt-1 text-muted-foreground">The app can use tools with your existing permissions on this service.</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <details className="group flex-1 p-5 md:px-6">
+          <summary className="flex cursor-pointer items-center justify-between font-medium">
+            Connection details
+            <ChevronRight className="size-4 text-muted-foreground group-open:rotate-90" />
+          </summary>
+          <dl className="mt-4 space-y-1 text-xs">
+            <dt className="text-muted-foreground">Client ID</dt>
+            <dd className="font-mono">{clientId}</dd>
+            <dt className="pt-2 text-muted-foreground">Redirect URI</dt>
+            <dd className="font-mono">{redirect}</dd>
+          </dl>
+        </details>
+        <div className="space-y-3 p-4">
+          {mutation.error && <p role="alert" className="text-destructive">{mutation.error.message}</p>}
+          <div className="grid grid-cols-2 gap-3">
+            <Button variant="outline" className="rounded-md" disabled={mutation.isPending} onClick={() => mutation.mutate(false)}>
+              Deny
+            </Button>
+            <Button className="rounded-md" disabled={!user || client.isPending || mutation.isPending} onClick={() => mutation.mutate(true)}>
+              {mutation.isPending && mutation.variables ? "Allowing…" : "Allow access"}
+            </Button>
+          </div>
         </div>
-      </Card>
-
-      <p className="text-center text-xs text-muted-foreground">
-        OAuth 2.1 + PKCE · Scoped access token bound to this service
-      </p>
+      </section>
     </div>
   );
 }
@@ -305,7 +332,7 @@ export function App() {
   const path = window.location.pathname;
 
   return (
-    <main className="relative flex min-h-svh flex-col items-center justify-center p-6">
+    <main className="relative flex min-h-svh flex-col items-center justify-center px-3 py-16 sm:px-6">
       <ThemeToggle />
       {path === "/consent" ? (
         <ConsentView brand={brand} />

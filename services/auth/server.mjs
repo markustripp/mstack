@@ -8,12 +8,14 @@ import { agentAuth } from "@better-auth/agent-auth";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
+import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { toNodeHandler } from "better-auth/node";
 import { jwt, magicLink } from "better-auth/plugins";
 import pg from "pg";
 
+import { linkMinutes, signInEmail } from "./sign-in-email.mjs";
 import { syncResources } from "./hub-resources.mjs";
 
 const { Pool } = pg;
@@ -38,11 +40,11 @@ const port = Number(process.env.PORT ?? 3081);
 const hubUrl = (process.env.MSTACK_HUB_URL ?? "").replace(/\/$/, "");
 const hubSecret = process.env.MSTACK_HUB_SECRET ?? "";
 // Standalone quickstart only. A failed Hub lookup must never grant a role.
+const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(authUrl).hostname);
 const localDemo =
   process.env.MSTACK_LOCAL_DEMO === "true" &&
   !hubUrl &&
-  !hubSecret &&
-  ["localhost", "127.0.0.1", "[::1]"].includes(new URL(authUrl).hostname);
+  !hubSecret && isLoopback;
 const issuerUrl = `${authUrl}/api/auth`;
 
 const microsoftClientId = (process.env.MICROSOFT_CLIENT_ID ?? "").trim();
@@ -110,9 +112,11 @@ async function syncHubResources() {
   }
 }
 
-async function sendEmail({ to, subject, text }) {
+async function sendMagicLink({ email: to, url }) {
+  const { subject, text, html } = await signInEmail(brand, url);
   const key = process.env.RESEND_API_KEY;
   if (!key) {
+    if (!isLoopback) throw new Error("RESEND_API_KEY required for hosted magic links");
     console.log(JSON.stringify({ level: "info", msg: "magic-link-dev", to, subject, text }));
     return;
   }
@@ -122,9 +126,9 @@ async function sendEmail({ to, subject, text }) {
       authorization: `Bearer ${key}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify({ from: emailFrom, to, subject, text }),
+    body: JSON.stringify({ from: emailFrom, to, subject, text, html }),
   });
-  if (!res.ok) throw new Error(`Resend ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw new Error(`Resend ${res.status}`);
 }
 
 const authOptions = {
@@ -148,14 +152,8 @@ const authOptions = {
     ...(magicLinkEnabled
       ? [
           magicLink({
-            expiresIn: 600,
-            sendMagicLink: async ({ email, url }) => {
-              await sendEmail({
-                to: email,
-                subject: "Your magic sign-in link",
-                text: `Sign in:\n\n${url}\n\nThis link expires in 10 minutes.`,
-              });
-            },
+            expiresIn: linkMinutes * 60,
+            sendMagicLink,
           }),
         ]
       : []),
@@ -467,6 +465,14 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === "GET" || req.method === "HEAD") {
+      if (url.pathname === "/consent") {
+        res.setHeader("Referrer-Policy", "no-referrer");
+        if (!(await verifyOAuthQueryParams(url.search.slice(1), (await auth.$context).secret))) {
+          res.writeHead(400, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+          res.end("This access request is invalid or has expired. Start again from the app.");
+          return;
+        }
+      }
       serveAuthSpa(url.pathname, res);
       return;
     }

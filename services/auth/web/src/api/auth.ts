@@ -46,3 +46,17 @@ export async function submitConsent(accept: boolean, oauthQuery: string): Promis
   }
   return data.url;
 }
+
+export async function getConsentAccount() {
+  const res = await fetch("/api/auth/get-session", { cache: "no-store" });
+  if (!res.ok) throw new Error("Could not load your account.");
+  const session = await res.json();
+  return (session?.user ?? null) as { id: string; name: string; email: string } | null;
+}
+
+export async function getClientName(clientId: string): Promise<string | null> {
+  const query = new URLSearchParams({ client_id: clientId });
+  const res = await fetch(`/api/auth/oauth2/public-client?${query}`, { cache: "no-store" });
+  if (!res.ok) return null;
+  return (await res.json()).client_name?.trim() || null;
+}

@@ -191,6 +191,7 @@ test(
           DATABASE_URL: runtimeUrl,
           PORT: String(port),
           AUTH_URL: authUrl,
+          AUTH_WEB_DIR: fileURLToPath(new URL("./web", import.meta.url)),
           MCP_RESOURCES: mcpResource,
           MSTACK_LOCAL_DEMO: "true",
           BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
@@ -271,6 +272,13 @@ test(
         .join("; ");
       assert.ok(cookie, "expected session cookie after magic link verification");
 
+      const session = await fetch(`${authBase}/get-session`, { headers: { cookie } }).then((r) => r.json());
+      assert.equal(session.user.email, "e2e@mstack.local");
+      const client = await fetch(`${authBase}/oauth2/public-client?client_id=${encodeURIComponent(registered.client_id)}`, {
+        headers: { cookie },
+      }).then((r) => r.json());
+      assert.equal(client.client_name, "pg19-e2e-mcp-client");
+
       const verifier = b64url(randomBytes(32));
       const authorize = new URL(oauthMeta.authorization_endpoint);
       authorize.search = new URLSearchParams({
@@ -278,6 +286,7 @@ test(
         client_id: registered.client_id,
         redirect_uri: clientRedirectUri,
         scope: "openid offline_access",
+        claims: JSON.stringify({ userinfo: { email: null } }),
         state: "pg19-e2e",
         code_challenge: b64url(createHash("sha256").update(verifier).digest()),
         code_challenge_method: "S256",
@@ -287,7 +296,13 @@ test(
       let location = await fetch(authorize, { headers: { cookie }, redirect: "manual" }).then(
         async (r) => r.headers.get("location") ?? (await r.json()).url,
       );
-      if (location && new URL(location, authUrl).pathname === "/consent") {
+      {
+        const page = new URL(location, authUrl);
+        assert.equal(page.pathname, "/consent");
+        assert.ok(page.searchParams.get("claims")?.includes("email"));
+        assert.equal((await fetch(page)).status, 200);
+        page.searchParams.set("redirect_uri", "https://example.invalid/");
+        assert.equal((await fetch(page)).status, 400);
         const consent = await fetch(`${authBase}/oauth2/consent`, {
           method: "POST",
           headers: { "content-type": "application/json", origin: authUrl, cookie },
