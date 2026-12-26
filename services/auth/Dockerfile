@@ -1,11 +1,11 @@
-FROM node:26.13.1-slim AS web
+FROM node:26.15.1-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web ./
 RUN npm run build
 
-FROM node:26.13.1-slim
+FROM node:26.15.1-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
