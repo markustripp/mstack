@@ -20,6 +20,7 @@ source = '''
   if .target != "mstack::audit" || !includes(["mcp.tool.call", "mcp.auth.denied"], .event_type) { abort }
   . = filter(.) -> |key, _value| {
     includes(["timestamp", "event_type", "event_id", "trace_id", "span_id", "parent_span_id",
+      "case_id", "conversation_id", "content_version",
       "actor_iss", "actor_sub", "actor_role", "client_id", "tool_name", "access_kind",
       "args_hash", "decision", "approval_mode", "status", "duration_ms"], key)
   }

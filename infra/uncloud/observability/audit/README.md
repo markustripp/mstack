@@ -30,8 +30,11 @@ you use to administer the host. Open <http://127.0.0.1:5080> and sign in
 with the credentials from the host's protected `admin.env`. Keep them out of
 chat and logs. Close the tunnel with Ctrl+C.
 
-Select Logs and the `mstack_audit` stream. To follow a workflow, filter on
-its `trace_id`. To count tool calls per service within the selected time range, use
+Select Logs and the `mstack_audit` stream. Filter by `case_id` when the client supplies a workflow UUID, or by `trace_id` for one trace.
+A hashed `conversation_id` can cover multiple workflows. Headcode reports `content_version`
+for tools that select live or draft content. Older events lack these fields.
+
+To count tool calls per service within the selected time range, use
 
 ```sql
 SELECT service, decision, status, count(DISTINCT event_id) AS calls
