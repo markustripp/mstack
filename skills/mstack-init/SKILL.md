@@ -25,7 +25,7 @@ Use this skill when creating a new Rust MCP service based on `mstack`.
    - Write short `with_instructions` for the tasks this service handles. Include the terms users search for and distinguish related services.
    - Start each tool description with the action and object. Mention identifiers, important limits and side effects. Keep authorization checks in the handler.
    - Check the instructions and `tools/list` in a connected client. Try a read-only request without naming the tool. Use the client's native tool search.
-7. Keep the service **single-tenant** (`/mcp`, `/health`, dedicated PostgreSQL schema and role in `apps` via `DATABASE_URL`), **zero-PII** (identify callers by `(iss, sub)`), and start every `#[tool]` handler with `audit::begin(...)` (keep `[lints.clippy]` + `clippy.toml` intact).
+7. Keep the service **single-tenant** (`/mcp`, `/health`, dedicated PostgreSQL schema and role in `apps` via `DATABASE_URL`), **zero-PII** (identify callers by `(iss, sub)`), and extract `AuditParts(parts): AuditParts` and start each tool with `audit::begin(...)` (keep `[lints.clippy]` + `clippy.toml` intact).
 8. For internal UIs, customize `web/` (Vite + React + Tailwind v4 + `shadcn/ui` `--base ui-sdk`, keeping ESLint guardrails banning `useEffect` in UI components and isolating `fetch` in `src/api/`) and serve it directly from the same container via `src/kit/spa.rs`. Remove `web/` if the service is headless MCP-only.
 9. Verify before finishing (requires `TEST_DATABASE_URL` pointing to a disposable PostgreSQL database):
    ```bash

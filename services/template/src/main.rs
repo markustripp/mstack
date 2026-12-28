@@ -5,11 +5,9 @@ use std::{path::PathBuf, sync::Arc};
 use anyhow::Result;
 use axum::{Router, routing::get};
 use chrono::Utc;
-use http::request::Parts;
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     handler::server::{
-        common::Extension,
         skill_catalog::SkillCatalog,
         wrapper::{Json, Parameters},
     },
@@ -23,7 +21,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::kit::{
-    audit::{self, AccessKind},
+    audit::{self, AccessKind, AuditParts},
     auth::Auth,
     db::{self, Db},
     events,
@@ -163,10 +161,7 @@ impl Service {
         description = "List all shared notes.",
         annotations(read_only_hint = true)
     )]
-    async fn notes_list(
-        &self,
-        Extension(parts): Extension<Parts>,
-    ) -> Result<Json<Notes>, ErrorData> {
+    async fn notes_list(&self, AuditParts(parts): AuditParts) -> Result<Json<Notes>, ErrorData> {
         let (_caller, call) = audit::begin(SERVICE_NAME, "notes_list", AccessKind::Read, &parts)?;
         call.require_role(&["viewer", "editor", "admin"])?;
         call.run(async {
@@ -184,7 +179,7 @@ impl Service {
     )]
     async fn note_create(
         &self,
-        Extension(parts): Extension<Parts>,
+        AuditParts(parts): AuditParts,
         Parameters(params): Parameters<CreateNoteParams>,
     ) -> Result<Json<CreatedNote>, ErrorData> {
         let (caller, call) = audit::begin(SERVICE_NAME, "note_create", AccessKind::Write, &parts)?;
@@ -337,7 +332,7 @@ mod tests {
                 client_id: None,
             });
             assert_eq!(
-                service.notes_list(Extension(parts.clone())).await.is_ok(),
+                service.notes_list(AuditParts(parts.clone())).await.is_ok(),
                 read
             );
             let note = Parameters(CreateNoteParams {
@@ -346,7 +341,7 @@ mod tests {
             });
             assert_eq!(
                 service
-                    .note_create(Extension(parts.clone()), note)
+                    .note_create(AuditParts(parts.clone()), note)
                     .await
                     .is_ok(),
                 write

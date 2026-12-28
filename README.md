@@ -28,6 +28,16 @@ Start from [`services/template`](services/template) and keep each capability as 
 | **Auth (OAuth 2.1)** | Shared Better Auth service ([`services/auth`](services/auth)) with Magic Link or Microsoft Entra ID. Connects to [`mstack-hub`](https://github.com/markustripp/mstack-hub) for central role lookups. |
 | **Public websites** | Optional Next.js sites (e.g. [Headcode CMS](https://headcodecms.com)) read published content via HTTP API with no database credentials. |
 
+## Follow an MCP request
+
+Filter JSON logs by `target = 'mstack::audit'` and `event_type = 'mcp.tool.call'`. Each call has a unique `event_id`, decision, outcome and duration. Use `AuditParts(parts): AuditParts` in tool handlers to keep MCP metadata available to the audit code.
+
+- **Workflow**. Generate one UUID per operation and reuse it across services in `params._meta["at.mext.mstack/caseId"]`. The log records it as `case_id`. Omit it when the operation is unknown.
+- **Trace**. A valid W3C `_meta.traceparent` takes precedence over the HTTP `traceparent` header. If neither is valid, the service starts a new trace.
+- **Conversation**. A UUID in `_meta.threadId` becomes a hash scoped to issuer, subject and client (`conversation_id`). A conversation can span several operations.
+
+These client-provided IDs help find related calls. They never grant access or prove who initiated a workflow.
+
 ## Deploy, CI & security updates
 
 [![Deploy, CI & Security: Git PR to GitHub CI, Uncloud deployment with migrations, and continuous security updates.](docs/deploy-security.svg)](docs/deploy-security.svg)
