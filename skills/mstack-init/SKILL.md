@@ -31,5 +31,5 @@ Use this skill when creating a new Rust MCP service based on `mstack`.
    ```bash
    cargo fmt --check && cargo clippy --all-targets -- -D warnings && TEST_DATABASE_URL=<disposable-pg-url> cargo test
    # if web/ is present:
-   cd web && npm run lint && npm run typecheck && npm run build
+   cd web && pnpm lint && pnpm typecheck && pnpm build
    ```

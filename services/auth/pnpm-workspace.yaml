@@ -1,0 +1,3 @@
+engineStrict: true
+overrides:
+  "html-to-text>htmlparser2": 12.0.0

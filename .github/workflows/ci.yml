@@ -41,28 +41,29 @@ jobs:
       - name: Check JS syntax (auth + smoke)
         uses: actions/setup-node@v4
         with:
-          node-version: "26"
+          node-version: "^26.15.1"
+      - run: npm install -g pnpm@12.18.0
       - run: |
           node --check services/auth/server.mjs
-          npm ci --prefix services/auth --no-audit --no-fund
-          npm test --prefix services/auth
+          pnpm --dir services/auth install --frozen-lockfile
+          pnpm --dir services/auth test
           node --check services/template/scripts/smoke.mjs
 
       - name: Check template Vite SPA (lint, typecheck, build)
         working-directory: services/template/web
         run: |
-          npm ci --no-audit --no-fund
-          npm run lint
-          npm run typecheck
-          npm run build
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm typecheck
+          pnpm build
 
       - name: Check auth Vite SPA (lint, typecheck, build)
         working-directory: services/auth/web
         run: |
-          npm ci --no-audit --no-fund
-          npm run lint
-          npm run typecheck
-          npm run build
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm typecheck
+          pnpm build
 
       - name: Check Rust template (fmt, clippy, test)
         working-directory: services/template

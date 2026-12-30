@@ -10,7 +10,7 @@ Use this skill when a CVE drops (OS, Caddy, Rust crates, PostgreSQL / SQLx, Bett
 ## Part A: CVE Audit in a Service Repo
 
 1. Run `cargo audit` (RustSec) and `trivy image <base-image>`.
-2. For `services/auth`, run `npm audit --omit=dev`.
+2. For `services/auth`, run `pnpm audit --prod`.
 3. Bump vulnerable crates/images, run `cargo fmt --check && cargo clippy --all-targets -- -D warnings && TEST_DATABASE_URL=<disposable-pg-url> cargo test`.
 4. Take a pre-deploy backup with `infra/postgres/backup.sh`, push image via CI (Blacksmith → GHCR), run `--migrate` with the deployment role if migrations changed, and run `uc deploy -y`.
 
