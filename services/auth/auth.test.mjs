@@ -14,6 +14,14 @@ import test from "node:test";
 import { promisify } from "node:util";
 
 import pg from "pg";
+import { rateLimitStorage } from "./rate-limit.mjs";
+
+test("steady refreshes never extend a rate limit window", async () => {
+  let time = 0;
+  const store = rateLimitStorage(() => time);
+  const refresh = () => store.consume("app", { window: 60, max: 120 });
+  for (let n = 0; n < 180; n++, time += 500) assert.ok((await refresh()).allowed);
+});
 
 const execFileAsync = promisify(execFile);
 const { Pool } = pg;

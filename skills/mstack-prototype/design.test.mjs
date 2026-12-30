@@ -45,8 +45,12 @@ test('a company snapshot stays local and isolated from machine defaults', async 
 
   delete process.env.MSTACK_DESIGN_URL
   writeFileSync(file, '{}')
+  writeFileSync(join(local, 'components.json'), JSON.stringify({ registries }))
+  await assert.rejects(loadDesign(), /public registry/)
+  const publicLocal = { '@local': 'http://localhost:5198/r/{name}.json' }
+  writeFileSync(join(local, 'components.json'), JSON.stringify({ registries: publicLocal }))
   const applyLocal = await loadDesign()
   applyLocal(dir)
   assert.equal(theme(), 'local')
-  assert.deepEqual(JSON.parse(readFileSync(file)).registries, { '@local': 'local' })
+  assert.deepEqual(JSON.parse(readFileSync(file)).registries, publicLocal)
 })

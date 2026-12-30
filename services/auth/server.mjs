@@ -1,5 +1,6 @@
 // Better Auth server with MCP OAuth 2.1, CIMD, Agent Auth, Magic Link, and optional Microsoft Entra ID SSO.
 // Uses PostgreSQL via node-postgres pg.Pool (DATABASE_URL) and Resend HTTP API. Handles SIGTERM cleanly.
+import { rateLimitStorage } from "./rate-limit.mjs";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
@@ -135,7 +136,7 @@ const authOptions = {
   baseURL: authUrl,
   secret: process.env.BETTER_AUTH_SECRET,
   database: pool,
-  rateLimit: { enabled: true },
+  rateLimit: { enabled: true, customStorage: rateLimitStorage() },
   disabledPaths: ["/token"],
   ...(microsoftEnabled
     ? {

@@ -32,7 +32,7 @@ async function download(base, name, mime) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-// Remote registries are public shadcn URL templates. Never import headers, environment
+// All registries must use public shadcn URL templates. Never import headers, environment
 // substitutions, aliases, install commands or the provider's UI preset.
 function publicRegistries(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid components.json')
@@ -70,7 +70,7 @@ export async function loadDesign() {
   } catch {
     throw new Error('Invalid JSON in components.json')
   }
-  const registries = base && MSTACK_UI_CONFIG === undefined ? publicRegistries(config) : config.registries
+  const registries = publicRegistries(config)
   if (base && MSTACK_THEME_CSS === undefined && /@import\b|\burl\s*\(/i.test(css ?? '')) {
     throw new Error('Remote theme.css must be self-contained. Use local assets in the app.')
   }

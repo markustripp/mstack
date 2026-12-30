@@ -18,7 +18,7 @@ WORKDIR /app
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=deps /app/node_modules ./node_modules
-COPY package.json server.mjs hub-resources.mjs sign-in-email.mjs ./
+COPY package.json server.mjs hub-resources.mjs rate-limit.mjs sign-in-email.mjs ./
 COPY --from=web /web/dist /app/web
 USER node
 ENV NODE_ENV=production PORT=3081 AUTH_WEB_DIR=/app/web
