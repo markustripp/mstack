@@ -44,7 +44,8 @@ These client-provided IDs help find related calls. They never grant access or pr
 
 - **CI/CD:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `cargo fmt`, `clippy`, `cargo test`, Vite builds, and smoke tests, then pushes multi-arch images to GHCR.
 - **Safe Uncloud deploys:** Back up PostgreSQL and `/data` with [`infra/postgres/backup.sh`](infra/postgres/backup.sh), run `--migrate` with the deployment role, then `uc deploy` with the restricted runtime role.
-- [Daily security checks](.github/workflows/security.yml) scan lockfiles, Auth and PostgreSQL images. Trivy reports high and critical findings with and without a listed fix. [Dependabot](.github/dependabot.yml) proposes weekly updates. Enable Dependabot alerts and security updates separately in GitHub for advisory-driven PRs.
+- [Daily security checks](.github/workflows/security.yml) scan lockfiles, Auth and PostgreSQL images. Trivy blocks critical findings and fixable high findings. High findings without a listed fix stay visible as warnings in scheduled scans. [Dependabot](.github/dependabot.yml) checks Docker images daily and other dependencies weekly. Enable Dependabot alerts and security updates separately in GitHub for advisory-driven PRs.
+- [Auth runtime](.github/workflows/auth-runtime.yml) checks the [deployed digest](infra/security/auth-image) against Node 26 LTS every six hours. [Host checks](infra/security/README.md) also verify the running process.
 - On Linux, run `docker ps -q | xargs -r docker inspect --format '{{.Name}} {{.Config.Image}} {{.Image}}'` to see which images are running. Use `docker image inspect --format '{{json .RepoDigests}}' IMAGE_ID` on that host to compare registry digests with release pins. Locally built images require a separate build record.
 - [mstack-sync](skills/mstack-sync/SKILL.md) checks copied modules against the registry. Review differences before applying fixes.
 
@@ -52,7 +53,7 @@ These client-provided IDs help find related calls. They never grant access or pr
 
 ## Quickstart (3 minutes)
 
-Requires Docker Compose and Node.js 26. Starts PostgreSQL 19, Auth (`:3081`), and the template Notes service (`:3080`, MCP at `/mcp`).
+Requires Docker Compose and Node.js 26 LTS (26.15.1 or later). Use pnpm 12.18.0 for local JS development. Starts PostgreSQL 19, Auth (`:3081`), and the template Notes service (`:3080`, MCP at `/mcp`).
 
 ```bash
 docker compose up -d --build --wait
@@ -71,7 +72,7 @@ Test an app idea with sample data before adding Rust or auth (set `MSTACK_ROOT` 
 node "$MSTACK_ROOT/skills/mstack-prototype/start.mjs" team-overview "Team overview"
 ```
 
-Edit `team-overview/src/App.tsx` and preview with `npm run dev`. See [`skills/mstack-prototype`](skills/mstack-prototype/SKILL.md).
+Edit `team-overview/src/App.tsx` and preview with `pnpm dev`. See [`skills/mstack-prototype`](skills/mstack-prototype/SKILL.md).
 
 ## Production setup (Uncloud & Entra ID)
 

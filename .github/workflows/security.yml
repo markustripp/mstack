@@ -32,6 +32,12 @@ jobs:
           unset GHCR_TOKEN
           docker --config "$config" pull --platform linux/arm64 "$IMAGE"
           bash .github/scan.sh "$IMAGE"
+      - name: Scan the deployed Auth digest
+        if: ${{ !cancelled() }}
+        run: |
+          image=$(cat infra/security/auth-image)
+          docker pull --platform linux/arm64 "$image"
+          bash .github/scan.sh "$image"
       - name: Check PostgreSQL
         if: ${{ !cancelled() }}
         run: |

@@ -1,0 +1,12 @@
+[Unit]
+Description=Verify the running %i image and Node.js release
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/mstack/security/check-auth.py %i
+TimeoutStartSec=90
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

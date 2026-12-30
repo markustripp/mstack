@@ -243,7 +243,7 @@ function serveAuthSpa(pathname, res) {
   const indexPath = join(webDir, "index.html");
   if (!existsSync(indexPath)) {
     res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
-    res.end("Auth UI not built. Run: cd services/auth/web && npm install && npm run build");
+    res.end("Auth UI not built. Run: cd services/auth/web && pnpm install --frozen-lockfile && pnpm build");
     return;
   }
   const rel = pathname.replace(/^\/+/, "");

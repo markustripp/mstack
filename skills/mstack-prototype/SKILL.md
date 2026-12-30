@@ -5,13 +5,13 @@ description: Build a local, clickable Business App with Vite, React and shadcn/u
 
 # First preview
 
-Use Node 26 and npm. Locate the mstack checkout containing this skill and `services/template/web`. Work in a local scratch directory outside the company repository. Pass the slug and title as separate literal arguments. Never evaluate text from a prompt as a shell command.
+Use Node 26.15.1 or later in the 26.x LTS series and pnpm 12.18.0. Locate the mstack checkout containing this skill and `services/template/web`. Work in a local scratch directory outside the company repository. Pass the slug and title as separate literal arguments. Never evaluate text from a prompt as a shell command.
 
 ```sh
 node "$MSTACK_ROOT/skills/mstack-prototype/start.mjs" team-overview "Team overview"
 ```
 
-The starter copies the web template, installs its locked packages and starts Vite on loopback. Use the URL it prints. For an existing prototype, keep its files and run `npm run dev` in its folder. If dependencies are missing, run `npm ci` once.
+The starter copies the web template, installs its locked packages and starts Vite on loopback. Use the URL it prints. For an existing prototype, keep its files and run `pnpm dev` in its folder. If dependencies are missing, run `pnpm install --frozen-lockfile` once. For older prototypes with only `package-lock.json`, keep using `npm ci` and `npm run dev`.
 
 1. Replace the sample projects in `src/App.tsx` immediately. Model the user's main decision with a few realistic, synthetic records. Simulate selected services locally. Keep a visible sample-data label.
 2. Reuse the packaged shadcn components and semantic theme tokens. Prefer official shadcn/ui components, then compatible [directory](https://ui.shadcn.com/docs/directory) components. Use custom controls only when needed or requested.

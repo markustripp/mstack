@@ -42,6 +42,6 @@ Have a second reviewer inspect the diff against current upstream documentation a
 
 ```bash
 cd services/template && cargo fmt --check && cargo clippy --all-targets -- -D warnings && TEST_DATABASE_URL=<disposable-pg-url> cargo test
-cd services/template/web && npm run lint && npm run typecheck && npm run build
-cd services/auth/web && npm run lint && npm run typecheck && npm run build
+cd services/template/web && pnpm lint && pnpm typecheck && pnpm build
+cd services/auth/web && pnpm lint && pnpm typecheck && pnpm build
 ```
