@@ -6,5 +6,6 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
+  optimizeDeps: { entries: ['index.html', 'src/components/ui/*.tsx'] },
   server: { host: '127.0.0.1' },
 })

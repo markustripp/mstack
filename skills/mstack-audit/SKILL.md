@@ -26,6 +26,10 @@ For deep pre-release audits on large codebases, pair with `cloudflare/security-a
 8. **Container & host:** `Dockerfile` runs as non-root `USER`, contains no baked secrets, and firewall exposes only `22/tcp`, `80/tcp`, `443/tcp`, and `51820/udp`.
 9. **Audit trail:** Check that allowed and denied calls record the tool, decision and outcome. Use `trace_id`, `span_id` and optional `parent_span_id` for correlation only. Check valid MCP `_meta.traceparent` first, then the HTTP header, then a fresh trace. Keep optional workflow `case_id` separate from the scoped `conversation_id` hash. Never log prompts or raw tool inputs or outputs.
 
+## UI dependencies
+
+For new controls, check the [component search order](../mstack-prototype/SKILL.md#finding-components) and run `pnpm lint` in the web app. Review registry diffs, package scripts, outbound requests and data access. Keep design deviations separate from security findings.
+
 ## Output
 
 Produce a short list of confirmed findings with file/line references, concrete exploit path, and minimal fix.

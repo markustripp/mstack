@@ -189,6 +189,8 @@ test(
         env: {
           ...process.env,
           DATABASE_URL: runtimeUrl,
+          NODE_ENV: "production",
+          AUTH_TRUST_PROXY: "false",
           PORT: String(port),
           AUTH_URL: authUrl,
           AUTH_WEB_DIR: fileURLToPath(new URL("./web", import.meta.url)),
@@ -497,6 +499,22 @@ test(
       );
       assert.equal(disabledClientLogout.status, 302);
       assert.equal(disabledClientLogout.headers.get("location"), `${authUrl}/sign-in`);
+
+      // The OAuth flow used one request on each path. Direct clients cannot reset
+      // either counter by changing a forwarded header.
+      for (const endpoint of [oauthMeta.registration_endpoint, `${authBase}/sign-in/magic-link`]) {
+        for (let n = 2; n <= 6; n++) {
+          const response = await fetch(endpoint, {
+            method: "POST",
+            headers: { "content-type": "application/json", origin: authUrl, "x-forwarded-for": `192.0.2.${n}` },
+            body: JSON.stringify(endpoint === oauthMeta.registration_endpoint
+              ? { redirect_uris: [clientRedirectUri], token_endpoint_auth_method: "none" }
+              : { email: "e2e@mstack.local" }),
+          });
+          if (n <= 5) assert.ok(response.ok, `${endpoint}: ${response.status}`);
+          else assert.equal(response.status, 429);
+        }
+      }
 
       // 8. Graceful SIGTERM shutdown.
       const exitCode = await new Promise((resolve, reject) => {

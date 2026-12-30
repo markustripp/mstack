@@ -1,0 +1,129 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "mstack",
+  "homepage": "https://mstack.mext.at",
+  "items": [
+    {
+      "name": "app-shell",
+      "type": "registry:component",
+      "registryDependencies": [
+        "button",
+        "sidebar",
+        "command"
+      ],
+      "dependencies": [
+        "lucide-react"
+      ],
+      "files": [
+        {
+          "path": "src/components/mstack/app-shell.tsx",
+          "type": "registry:component",
+          "target": "@components/mstack/app-shell.tsx"
+        }
+      ]
+    },
+    {
+      "name": "page",
+      "type": "registry:component",
+      "registryDependencies": [],
+      "dependencies": [],
+      "files": [
+        {
+          "path": "src/components/mstack/page.tsx",
+          "type": "registry:component",
+          "target": "@components/mstack/page.tsx"
+        }
+      ]
+    },
+    {
+      "name": "data-table",
+      "type": "registry:component",
+      "registryDependencies": [
+        "button",
+        "table",
+        "empty"
+      ],
+      "dependencies": [
+        "@tanstack/react-table@8",
+        "lucide-react"
+      ],
+      "files": [
+        {
+          "path": "src/components/mstack/data-table.tsx",
+          "type": "registry:component",
+          "target": "@components/mstack/data-table.tsx"
+        }
+      ]
+    },
+    {
+      "name": "record-sheet",
+      "type": "registry:component",
+      "registryDependencies": [
+        "button",
+        "sheet",
+        "alert-dialog"
+      ],
+      "dependencies": [],
+      "files": [
+        {
+          "path": "src/components/mstack/record-sheet.tsx",
+          "type": "registry:component",
+          "target": "@components/mstack/record-sheet.tsx"
+        }
+      ]
+    },
+    {
+      "name": "form-fields",
+      "type": "registry:component",
+      "registryDependencies": [
+        "field",
+        "input",
+        "select",
+        "combobox"
+      ],
+      "dependencies": [],
+      "files": [
+        {
+          "path": "src/components/mstack/form-fields.tsx",
+          "type": "registry:component",
+          "target": "@components/mstack/form-fields.tsx"
+        }
+      ]
+    },
+    {
+      "name": "date-field",
+      "type": "registry:component",
+      "registryDependencies": ["field", "input-group", "button", "calendar", "popover"],
+      "dependencies": ["@ui-sdk/react", "lucide-react"],
+      "files": [
+        {
+          "path": "src/components/mstack/date-field.tsx",
+          "type": "registry:component",
+          "target": "@components/mstack/date-field.tsx"
+        }
+      ]
+    },
+    {
+      "name": "records",
+      "type": "registry:component",
+      "registryDependencies": [
+        "button",
+        "toast",
+        "@mstack/page",
+        "@mstack/data-table",
+        "@mstack/record-sheet"
+      ],
+      "dependencies": [
+        "@tanstack/react-table@8",
+        "lucide-react"
+      ],
+      "files": [
+        {
+          "path": "src/components/mstack/records.tsx",
+          "type": "registry:component",
+          "target": "@components/mstack/records.tsx"
+        }
+      ]
+    }
+  ]
+}

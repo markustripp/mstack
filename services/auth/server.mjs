@@ -135,6 +135,7 @@ const authOptions = {
   baseURL: authUrl,
   secret: process.env.BETTER_AUTH_SECRET,
   database: pool,
+  rateLimit: { enabled: true },
   disabledPaths: ["/token"],
   ...(microsoftEnabled
     ? {
@@ -159,6 +160,8 @@ const authOptions = {
       : []),
     jwt({ disableSettingJwtHeader: true }),
     mcp({
+      // Many web sessions refresh through the same app server.
+      rateLimit: { token: { window: 60, max: 120 } },
       loginPage: "/sign-in",
       consentPage: "/consent",
       resource: resources[0],
@@ -461,6 +464,10 @@ const server = createServer(async (req, res) => {
     }
 
     if (url.pathname.startsWith("/api/auth")) {
+      // Only trust an ingress that replaces X-Forwarded-For and blocks direct access.
+      if (process.env.AUTH_TRUST_PROXY !== "true" || !req.headers["x-forwarded-for"]) {
+        req.headers["x-forwarded-for"] = req.socket.remoteAddress;
+      }
       return await authHandler(req, res);
     }
 

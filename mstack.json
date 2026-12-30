@@ -41,7 +41,7 @@
       ]
     },
     "db-postgres": {
-      "version": "0.1.0",
+      "version": "0.2.0",
       "description": "PostgreSQL connection pool and versioned SQLx migrations. Set DATABASE_URL per service.",
       "files": [
         { "from": "registry/db-postgres/db.rs", "to": "src/kit/db.rs" }

@@ -5,8 +5,12 @@ This repo is an agent-first kit for building, deploying, and patching single-ten
 ## Philosophy
 
 - **Standards first.** Check MCP, installed SDKs and client features before writing custom code. Wait for upstream support when the use case allows it. Measure before adding infrastructure.
+- **Simple, fast, secure.** mstack must remain fully functional without mstack-hub. The Hub simplifies discovery, configuration, access management and governance across multiple applications. Keep mstack-audit and agent frameworks optional.
+- **Separation of concerns.** Prefer deep modules with small interfaces. Keep each decision in one place. For example, the Hub publishes public design files. The mstack starter owns source selection, validation and installation. Apps use local files.
+- **Build business capabilities independently of the agents that use them.** Expose reusable tools through MCP. Keep business rules, authorization and audit in the service so clients and workflow engines can change independently.
 - **Every consequential action must be attributable, explainable and verifiable.** Record the caller, authority, target and outcome. Workflows link the decision and approval to the actual effect. Keep secrets, personal details and raw prompts out of logs.
 - **Simple first.** Plain functions and structs. Add a trait or generic only when a second implementation exists.
+- **Before adding a Rust service**, ask whether an existing service can own the operation. Consider which changes must commit together and which need separate permissions or deployments.
 - **Copy, own, adapt.** Never publish `mstack` as a black-box framework crate. Copy modules from `registry/` into `<app>/src/kit/` and record their versions in `<app>/mstack.json`.
 - **Single-tenant by default.** One container and its own PostgreSQL 19 database or schema/role per service/project (per-environment single instance: Auth and Hub use dedicated databases; app services use dedicated schemas and roles in the `apps` database). Routes are `/mcp` and `/health` (no `tenant_id`, no `project_id`).
 - **Zero PII in services.** Verify RFC 9068 JWTs via multi-issuer JWKS; identify callers by `(iss, sub)`. Send user notifications and cross-service events as HMAC-signed pub/sub webhooks via the local `outbox` table.

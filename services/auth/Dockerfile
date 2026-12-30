@@ -21,6 +21,6 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json server.mjs hub-resources.mjs sign-in-email.mjs ./
 COPY --from=web /web/dist /app/web
 USER node
-ENV PORT=3081 AUTH_WEB_DIR=/app/web
+ENV NODE_ENV=production PORT=3081 AUTH_WEB_DIR=/app/web
 EXPOSE 3081
 CMD ["node", "server.mjs"]

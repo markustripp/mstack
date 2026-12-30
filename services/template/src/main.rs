@@ -296,8 +296,9 @@ async fn main() -> Result<()> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .map(PathBuf::from);
-    app = app.merge(spa::theme_router(theme_css));
+        .map(PathBuf::from)
+        .unwrap_or_else(|| web_dir.join("theme.css"));
+    app = app.merge(spa::theme_router(Some(theme_css)));
     if let Some(spa_routes) = spa::router_if_present(&web_dir) {
         tracing::info!(dir = %web_dir.display(), "serving embedded Vite SPA");
         app = app.merge(spa_routes);

@@ -5,6 +5,7 @@ services:
       - auth.example.com:3081/https
     environment:
       PORT: "3081"
+      AUTH_TRUST_PROXY: "true"
       AUTH_URL: "https://auth.example.com"
       MICROSOFT_TENANT_ID: ${MICROSOFT_TENANT_ID:-}
       MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}

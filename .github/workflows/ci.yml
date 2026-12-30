@@ -48,6 +48,7 @@ jobs:
           pnpm --dir services/auth install --frozen-lockfile
           pnpm --dir services/auth test
           node --check services/template/scripts/smoke.mjs
+          node --test skills/mstack-prototype/design.test.mjs
 
       - name: Check template Vite SPA (lint, typecheck, build)
         working-directory: services/template/web
